@@ -1,0 +1,197 @@
+:root {
+  --shell-bg: #0b0e14;
+  --shell-panel: rgba(13, 18, 28, 0.84);
+  --shell-border: rgba(255, 255, 255, 0.12);
+  --shell-text: #f1f5f9;
+  --shell-sub: #94a3b8;
+  --shell-accent: #d4b483;
+  --shell-accent-soft: rgba(212, 180, 131, 0.18);
+  --nav-height: 50px;
+}
+
+body[data-theme="pastoral"] {
+  --shell-bg: #dbe8dc;
+  --shell-panel: rgba(252, 250, 245, 0.90);
+  --shell-border: rgba(36, 59, 46, 0.16);
+  --shell-text: #243b2e;
+  --shell-sub: #546b5d;
+  --shell-accent: #2e5a44;
+  --shell-accent-soft: rgba(46, 90, 68, 0.14);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--shell-bg);
+  color: var(--shell-text);
+  font-family: "Inter", "Hiragino Kaku Gothic ProN", "Noto Sans JP", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.num { font-variant-numeric: tabular-nums; }
+
+#canvas-container {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  touch-action: none;
+}
+#canvas-container canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* プラグインHUD領域（最下部グローバルナビの高さ分だけ余白を確保） */
+#plugin-hud {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  z-index: 10;
+  pointer-events: none;
+}
+#plugin-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+}
+.ui-interactive { pointer-events: auto; }
+
+/* グローバル・エラーバー */
+#global-error-bar {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 9999;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: rgba(185, 28, 28, 0.96);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+#global-error-bar.show { display: flex; }
+#global-error-close {
+  border: none;
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+/* ローディング */
+#global-loading {
+  position: fixed;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 60;
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: var(--shell-panel);
+  border: 1px solid var(--shell-border);
+  color: var(--shell-accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  pointer-events: none;
+  backdrop-filter: blur(12px);
+}
+
+/* 共通トースト */
+#global-toast {
+  position: fixed;
+  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 76px);
+  left: 50%;
+  transform: translateX(-50%) translateY(8px);
+  z-index: 50;
+  padding: 7px 15px;
+  border-radius: 999px;
+  background: var(--shell-panel);
+  border: 1px solid var(--shell-border);
+  color: var(--shell-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  backdrop-filter: blur(14px);
+}
+#global-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* グローバル・シーン切替バー */
+#global-nav {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  height: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  padding: 4px 8px env(safe-area-inset-bottom);
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--shell-panel);
+  border-top: 1px solid var(--shell-border);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.gnav-btn {
+  flex: 1 1 0;
+  max-width: 118px;
+  height: 38px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--shell-sub);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gnav-btn.active {
+  background: var(--shell-accent-soft);
+  border-color: var(--shell-border);
+  color: var(--shell-accent);
+}
+.gnav-empty {
+  font-size: 11px;
+  color: var(--shell-sub);
+  letter-spacing: 0.04em;
+}
+
+/* 鑑賞 / フォトモード時はグローバルナビも隠す */
+body.hide-global-nav #global-nav {
+  display: none !important;
+}
+body.hide-global-nav #plugin-hud {
+  bottom: 0;
+}
