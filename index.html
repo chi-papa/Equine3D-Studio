@@ -4,24 +4,30 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Equine3D Studio</title>
-  <link rel="stylesheet" href="css/shell.css" />
+  <link rel="stylesheet" href="css/shell.css?v=2" />
   <script>
+    window.__equineErrors = [];
     window.__equineShowError = function (msg) {
+      var s = String(msg);
+      if (window.__equineErrors.indexOf(s) === -1) {
+        window.__equineErrors.push(s);
+      }
       var bar = document.getElementById('global-error-bar');
       var txt = document.getElementById('global-error-msg');
       var ld = document.getElementById('global-loading');
       if (ld) ld.style.display = 'none';
       if (bar && txt) {
-        txt.textContent = String(msg);
+        txt.textContent = window.__equineErrors.join(' | ');
         bar.classList.add('show');
       }
     };
     window.__scriptFail = function (el) {
       var src = el && el.getAttribute('src');
-      window.__equineShowError('ファイル読込失敗（パス/ファイル名を確認）: ' + src);
+      window.__equineShowError('読込失敗: ' + src);
     };
     window.onerror = function (m, s, l) {
-      window.__equineShowError(m + (l ? ' (L' + l + ')' : ''));
+      var file = s ? String(s).split('/').pop().split('?')[0] : 'unknown';
+      window.__equineShowError('[' + file + ':L' + (l || '?') + '] ' + m);
     };
     window.addEventListener('unhandledrejection', function (e) {
       window.__equineShowError(e && e.reason ? String(e.reason) : 'Unhandled Promise Rejection');
@@ -54,22 +60,22 @@
   <nav id="global-nav" aria-label="シーン切替"></nav>
 
   <!-- 1. コア基盤 -->
-  <script src="js/core/store.js" onerror="__scriptFail(this)"></script>
-  <script src="js/core/kernel.js" onerror="__scriptFail(this)"></script>
+  <script src="js/core/store.js?v=2" onerror="__scriptFail(this)"></script>
+  <script src="js/core/kernel.js?v=2" onerror="__scriptFail(this)"></script>
 
   <!-- 2. 共通3D・サウンド・BGM基盤 -->
-  <script src="js/core/audio.js" onerror="__scriptFail(this)"></script>
-  <script src="js/core/bgm.js" onerror="__scriptFail(this)"></script>
-  <script src="js/core/coat-patterns.js" onerror="__scriptFail(this)"></script>
-  <script src="js/core/horse-factory.js" onerror="__scriptFail(this)"></script>
-  <script src="js/core/mascots.js" onerror="__scriptFail(this)"></script>
-  <script src="js/core/jockey-system.js" onerror="__scriptFail(this)"></script>
+  <script src="js/core/audio.js?v=2" onerror="__scriptFail(this)"></script>
+  <script src="js/core/bgm.js?v=2" onerror="__scriptFail(this)"></script>
+  <script src="js/core/coat-patterns.js?v=2" onerror="__scriptFail(this)"></script>
+  <script src="js/core/horse-factory.js?v=2" onerror="__scriptFail(this)"></script>
+  <script src="js/core/mascots.js?v=2" onerror="__scriptFail(this)"></script>
+  <script src="js/core/jockey-system.js?v=2" onerror="__scriptFail(this)"></script>
 
   <!-- 3. シーンプラグイン群（並び順がそのまま下部ナビの順番になります） -->
-  <script src="js/plugins/breeding.plugin.js" onerror="__scriptFail(this)"></script>
-  <script src="js/plugins/stable.plugin.js" onerror="__scriptFail(this)"></script>
-  <script src="js/plugins/paddock.plugin.js" onerror="__scriptFail(this)"></script>
-  <script src="js/plugins/race.plugin.js" onerror="__scriptFail(this)"></script>
+  <script src="js/plugins/breeding.plugin.js?v=2" onerror="__scriptFail(this)"></script>
+  <script src="js/plugins/stable.plugin.js?v=2" onerror="__scriptFail(this)"></script>
+  <script src="js/plugins/paddock.plugin.js?v=2" onerror="__scriptFail(this)"></script>
+  <script src="js/plugins/race.plugin.js?v=2" onerror="__scriptFail(this)"></script>
 
   <script>
     window.addEventListener('load', function () {
