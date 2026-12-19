@@ -47,7 +47,6 @@
     { num: 8, bg: '#ec4899', fg: '#ffffff', hex: 0xec4899 }
   ];
 
-  // 2Dパノラマ・パーティクル・池のテクスチャキャッシュ（再マウント保護付き）
   var seasonTexCache = {};
   var particleTexCache = {};
   var pondTexCache = {};
@@ -238,7 +237,6 @@
     return tex;
   }
 
-  // スコープ済みCSS注入
   function ensureStyles() {
     if (document.getElementById('style-race-plugin')) return;
     var css = [
@@ -360,6 +358,19 @@
     return { text: Math.round(len) + '馬身', close: false };
   }
 
+  function renderBoardRowsDOM(rows, isPhoto) {
+    var el = document.getElementById('rc-brows');
+    if (!el) return;
+    var h = '';
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var gTxt = (i === 0) ? '1着' : (isPhoto && i === 1 ? '写真判定中' : r.gap);
+      var gCls = (i === 1 && isPhoto) ? 'rc-bgap photo-blink' : (r.isClose && i === 1 ? 'rc-bgap close-lit' : 'rc-bgap');
+      h += '<div class="rc-brow' + (r.hero ? ' hero' : '') + '"><span class="rc-brank">' + (i + 1) + '着</span><span class="rc-bnum" style="background:' + r.numBg + ';color:' + r.numFg + '">' + r.num + '</span><span class="rc-bname">' + r.name + '</span><span class="' + gCls + '">' + gTxt + '</span></div>';
+    }
+    el.innerHTML = h;
+  }
+
   var rt = null;
 
   var RacePlugin = {
@@ -380,18 +391,19 @@
       var store = ctx.store;
       var meta = store.state.meta;
       var heroData = store.getActiveStableHorse();
+      if (!heroData.tack) heroData.tack = { menko: 'off', blinker: false, shadowRoll: false, bandages: false };
+      if (typeof heroData.foreMuscle !== 'number') heroData.foreMuscle = 1.0;
+      if (typeof heroData.hindMuscle !== 'number') heroData.hindMuscle = 1.0;
 
-      // 厩舎からの本戦出走チェック
       var officialCtx = null;
-      if (ctx.params && ctx.params.official) {
+      if (ctx.params && ctx.params.official && ctx.params.race) {
         officialCtx = { race: ctx.params.race, strategy: ctx.params.strategy || '差し', settled: false };
-      } else if (store.state.pendingRace) {
+      } else if (store.state.pendingRace && store.state.pendingRace.race) {
         officialCtx = { race: store.state.pendingRace.race, strategy: store.state.pendingRace.strategy || '差し', settled: false };
       }
 
       var seasonIdx = meta.seasonIdx || 0;
 
-      // 1. シーン・照明・2Dパノラマ・季節パーティクル
       ctx.scene.background = new THREE.Color(0xf0e4ee);
       ctx.scene.fog = new THREE.FogExp2(0xf0e4ee, 0.0010);
 
@@ -428,7 +440,6 @@
       seasonParticles.frustumCulled = false;
       ctx.scene.add(seasonParticles);
 
-      // 2. オーバル競馬場・全周JRA白ラチ・池・3Dターフビジョン・ゴール板・スタンド
       var tc = document.createElement('canvas'); tc.width = 256; tc.height = 256;
       var tg = tc.getContext('2d');
       for (var ti = 0; ti < 8; ti++) { tg.fillStyle = (ti % 2 === 0) ? '#2f8a3c' : '#389e46'; tg.fillRect(ti * 32, 0, 32, 256); }
@@ -498,7 +509,6 @@
       var pondMesh = new THREE.Mesh(new THREE.CircleGeometry(20, 32), pondMat);
       pondMesh.rotation.x = -Math.PI / 2; pondMesh.position.set(-22, 0.03, 0); ctx.scene.add(pondMesh);
 
-      // 3Dターフビジョン
       var board3DCanvas = document.createElement('canvas'); board3DCanvas.width = 512; board3DCanvas.height = 256;
       var board3DCtx = board3DCanvas.getContext('2d');
       var board3DTex = new THREE.CanvasTexture(board3DCanvas);
@@ -539,7 +549,6 @@
       var b3S = new THREE.Mesh(new THREE.PlaneGeometry(14.0, 7.0), new THREE.MeshBasicMaterial({ map: board3DTex })); b3S.position.set(0, 9.2, 0.38); b3Group.add(b3S);
       ctx.scene.add(b3Group);
 
-      // ハロン棒＆ゴール板
       var furlongDists = [400, 300, 200, 100];
       var fRedMat = new THREE.MeshLambertMaterial({ color: 0xef4444 }), fWhtMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
       for (var fi = 0; fi < furlongDists.length; fi++) {
@@ -575,7 +584,6 @@
       var sRoof = new THREE.Mesh(new THREE.BoxGeometry(122, 1.0, 18), standRoofMat); sRoof.position.set(0, 15.5, -1); standGroup.add(sRoof);
       ctx.scene.add(standGroup);
 
-      // 障害ハードル＆8枠スターティングゲート
       var hurdleGroup = new THREE.Group();
       var hBar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.15, 14), new THREE.MeshLambertMaterial({ color: 0x166534 })); hBar.position.set(0, 0.58, 0); hurdleGroup.add(hBar);
       var hTop = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.22, 14.2), new THREE.MeshLambertMaterial({ color: 0xfacc15 })); hTop.position.set(0, 1.18, 0); hurdleGroup.add(hTop);
@@ -607,14 +615,13 @@
       }
       gateGroup.visible = false; ctx.scene.add(gateGroup);
 
-      // 3. 出走馬5頭（#7に自分の愛馬を連動＋ライバル4頭）＆18頭対応IK騎手
       var heroSilks = heroData.silksIdx || 0;
       var HORSE_SPECS = [
         { num: 7, name: heroData.name, data: heroData, silks: heroSilks, style: heroData.riderStyle || 'classic', stall: 3, cornerLane: -2.8, straightLane:  2.4, numBg: '#dc2626', numFg: '#ffffff', hero: true },
-        { num: 2, name: 'クリムゾンフレア', data: { coat: 'crimson',  pattern: 'solid',  blaze: 2, socks: [1,1,0,0], tack: { menko: 'red' } },      silks: 1, style: 'euro',  stall: 2, cornerLane: -5.2, straightLane: -3.8, numBg: '#1e293b', numFg: '#ffffff', hero: false },
-        { num: 4, name: 'シルバーウインド', data: { coat: 'gray',     pattern: 'dapple', blaze: 1, socks: [0,0,1,1], tack: { menko: 'blue' } },     silks: 2, style: 'jpn',   stall: 4, cornerLane: -3.9, straightLane: -1.6, numBg: '#2563eb', numFg: '#ffffff', hero: false },
+        { num: 2, name: 'クリムゾンフレア', data: { coat: 'crimson',  pattern: 'solid',    blaze: 2, socks: [1,1,0,0], tack: { menko: 'red' } },      silks: 1, style: 'euro',  stall: 2, cornerLane: -5.2, straightLane: -3.8, numBg: '#1e293b', numFg: '#ffffff', hero: false },
+        { num: 4, name: 'シルバーウインド', data: { coat: 'gray',     pattern: 'dapple',   blaze: 1, socks: [0,0,1,1], tack: { menko: 'blue' } },     silks: 2, style: 'jpn',   stall: 4, cornerLane: -3.9, straightLane: -1.6, numBg: '#2563eb', numFg: '#ffffff', hero: false },
         { num: 9, name: 'ミッドナイトキング', data: { coat: 'black',  pattern: 'kintsugi', blaze: 0, socks: [0,0,0,0], tack: { menko: 'charcoal' } }, silks: 3, style: 'tempo', stall: 5, cornerLane: -1.7, straightLane:  0.4, numBg: '#eab308', numFg: '#111827', hero: false },
-        { num: 5, name: 'スノーミラージュ', data: { coat: 'white',    pattern: 'sakura', blaze: 0, socks: [0,0,0,0], tack: { menko: 'pink' } },     silks: 4, style: 'power', stall: 6, cornerLane: -0.4, straightLane:  4.2, numBg: '#16a34a', numFg: '#ffffff', hero: false }
+        { num: 5, name: 'スノーミラージュ', data: { coat: 'white',    pattern: 'sakura',   blaze: 0, socks: [0,0,0,0], tack: { menko: 'pink' } },     silks: 4, style: 'power', stall: 6, cornerLane: -0.4, straightLane:  4.2, numBg: '#16a34a', numFg: '#ffffff', hero: false }
       ];
 
       var horses = [];
@@ -645,7 +652,6 @@
       var heroHorse = horses[0];
       var jockeySystem = JockeySys.create(ctx.scene, horses, 18);
 
-      // 4. HUD構築
       var menkoChipsHtml = '';
       for (var mc = 0; mc < Coats.MENKO_PRESETS.length; mc++) {
         var mp = Coats.MENKO_PRESETS[mc];
@@ -721,7 +727,6 @@
           '</div>' +
         '</div>';
 
-      // 5. レース状態＆関数群
       var state = {
         mode: 'spurt',
         paused: false,
@@ -796,7 +801,6 @@
         var qBtn = document.getElementById('rc-quick');
         qBtn.style.display = 'inline-block';
 
-        // 作戦による4角スタート位置の微調整（公式戦時）
         var stratOff = 0;
         if (officialCtx) {
           if (officialCtx.strategy === '逃げ') stratOff = 5.5;
@@ -858,7 +862,6 @@
         document.getElementById('rc-quick').textContent = '⚡ もう一回';
       }
 
-      // 公式戦の結果を統一ストアへ1度だけ反映
       function settleOfficialRace(heroRank) {
         if (!officialCtx || officialCtx.settled) return '';
         officialCtx.settled = true;
@@ -880,7 +883,6 @@
         return msg;
       }
 
-      // 6. HUDイベント委譲
       ctx.onDOM(ctx.hudRoot, 'click', function (e) {
         var btn = e.target.closest('[data-action]');
         if (!btn) return;
@@ -917,14 +919,8 @@
           resetMode('spurt');
           return;
         }
-        if (act === 'return-stable') {
-          ctx.switchTo('stable');
-          return;
-        }
-        if (act === 'toggle-panel') {
-          document.getElementById('rc-panel').classList.toggle('open');
-          return;
-        }
+        if (act === 'return-stable') { ctx.switchTo('stable'); return; }
+        if (act === 'toggle-panel') { document.getElementById('rc-panel').classList.toggle('open'); return; }
         if (act === 'menko') {
           heroData.tack.menko = id; store.save(); applyHeroVisuals();
           var mcs = ctx.hudRoot.querySelectorAll('[data-action="menko"]');
@@ -987,7 +983,6 @@
       rt.gateGroup.visible = (st.mode === 'gate');
       rt.hurdleGroup.visible = (st.mode === 'hurdle');
 
-      // ゲート開門バネ物理
       if (st.mode === 'gate') {
         st.gateTimer += dt;
         if (st.gateState === 'closed') {
@@ -1009,7 +1004,6 @@
         }
       }
 
-      // 先頭＆2番手馬の検出
       var first = horses[0], second = horses[1];
       if (second.s > first.s) { var tH = first; first = second; second = tH; }
       for (var li = 2; li < horses.length; li++) {
@@ -1018,9 +1012,9 @@
       }
       var leadHorse = (st.mode === 'idle' || st.mode === 'trot' || st.mode === 'hurdle') ? heroHorse : first;
 
-      // 各馬＆2ボーンIK騎手の更新
       var jp = rt.jockeyParams;
-      var heroStatBonus = ((heroData.stats.speed + heroData.stats.power + heroData.stats.guts) / 3 - 72) * 0.045 + (heroData.readiness - 50) * 0.012 - heroData.fatigue * 0.010;
+      var hStats = heroData.stats || { speed: 70, power: 70, guts: 70 };
+      var heroStatBonus = ((hStats.speed + hStats.power + hStats.guts) / 3 - 72) * 0.045 + ((heroData.readiness || 50) - 50) * 0.012 - (heroData.fatigue || 0) * 0.010;
 
       for (var hIdx = 0; hIdx < horses.length; hIdx++) {
         var hr = horses[hIdx], rig = hr.rig;
@@ -1106,7 +1100,6 @@
           }
         }
 
-        // 3段ネック＆頭部水平安定化
         var lowerPitch = 0.48, upperPitch = 0.08, targetHead = 0.72;
         if (isIdle || isGateWait) {
           var br = Math.sin(simTime * 2.2 + hr.spec.num) * 0.04;
@@ -1129,7 +1122,6 @@
         rig.tail1.rotation.x = ((isIdle || isGateWait) ? 0.18 : (isTrot ? 0.55 : 0.92)) + Math.sin(p) * 0.14;
         rig.tail2.rotation.x = 0.25 + Math.sin(p - 0.9) * 0.22;
 
-        // 騎手2ボーンIKパラメータ計算
         var jk = hr.jockey, sd = hr.styleDef;
         var targetDrive = 0, targetLean = 0.72 + sd.leanOff, seatHeight = 1.76 + sd.seatOff, seatZ = 0.02;
         var stirrupY = 1.26, stirrupZ = 0.16;
@@ -1265,30 +1257,17 @@
       }
       rt.jockeySystem.commit();
 
-      // 蹄音
       if (!st.paused && heroHorse.speed > 4.0) {
         st.hoofTimer += dt * (heroHorse.speed / 12.0);
         if (st.hoofTimer >= 0.24) { st.hoofTimer = 0; if (ctx.audio.playHoof) ctx.audio.playHoof('race', 1.0); }
       }
 
-      // JRA式 電光掲示板（着順確定＆公式戦結果反映）
       if (st.mode === 'spurt') {
         var anyFin = horses.some(function (x) { return x.finished; });
         if (anyFin) {
           var bd = st.board;
           if (!bd.active) { bd.active = true; bd.finishClock = 0; bd.shown = false; bd.confirmed = false; }
           bd.finishClock += dt;
-
-          function renderRowsHTML(rows, isPhoto) {
-            var h = '';
-            for (var i = 0; i < rows.length; i++) {
-              var r = rows[i];
-              var gTxt = (i === 0) ? '1着' : (isPhoto && i === 1 ? '写真判定中' : r.gap);
-              var gCls = (i === 1 && isPhoto) ? 'rc-bgap photo-blink' : (r.isClose && i === 1 ? 'rc-bgap close-lit' : 'rc-bgap');
-              h += '<div class="rc-brow' + (r.hero ? ' hero' : '') + '"><span class="rc-brank">' + (i + 1) + '着</span><span class="rc-bnum" style="background:' + r.numBg + ';color:' + r.numFg + '">' + r.num + '</span><span class="rc-bname">' + r.name + '</span><span class="' + gCls + '">' + gTxt + '</span></div>';
-            }
-            document.getElementById('rc-brows').innerHTML = h;
-          }
 
           if (!bd.shown && bd.finishClock >= 1.2) {
             bd.shown = true;
@@ -1312,14 +1291,14 @@
               document.getElementById('rc-lphoto').className = 'rc-lamp lit-orange';
               document.getElementById('rc-lconf').className = 'rc-lamp';
               document.getElementById('rc-bsub').textContent = '写真判定中...（1-2着 接戦）';
-              renderRowsHTML(rows, true); rt.draw3DBoard('写真判定中', rows, false, true);
+              renderBoardRowsDOM(rows, true); rt.draw3DBoard('写真判定中', rows, false, true);
             } else {
               bd.confirmed = true;
               document.getElementById('rc-lphoto').className = 'rc-lamp';
               document.getElementById('rc-lconf').className = 'rc-lamp lit-red';
               var settleMsg = rt.settleOfficialRace(heroRank);
               document.getElementById('rc-bsub').textContent = settleMsg || ('【確定】 1着 #' + rows[0].num + ' ' + rows[0].name);
-              renderRowsHTML(rows, false); rt.draw3DBoard('確定', rows, true, false);
+              renderBoardRowsDOM(rows, false); rt.draw3DBoard('確定', rows, true, false);
               if (ctx.audio.playConfirmChime) ctx.audio.playConfirmChime();
             }
           }
@@ -1329,13 +1308,12 @@
             document.getElementById('rc-lconf').className = 'rc-lamp lit-red';
             var settleMsg2 = rt.settleOfficialRace(bd.heroRank);
             document.getElementById('rc-bsub').textContent = settleMsg2 || ('【確定】 1-2着 ' + bd.rows[1].gap + '差の激戦！');
-            renderRowsHTML(bd.rows, false); rt.draw3DBoard('確定', bd.rows, true, false);
+            renderBoardRowsDOM(bd.rows, false); rt.draw3DBoard('確定', bd.rows, true, false);
             if (ctx.audio.playConfirmChime) ctx.audio.playConfirmChime();
           }
         }
       }
 
-      // ドローンカメラ更新（常時先頭馬フォーカス）
       var minS = 1e9, maxS = -1e9;
       for (var mi = 0; mi < horses.length; mi++) { if (horses[mi].s < minS) minS = horses[mi].s; if (horses[mi].s > maxS) maxS = horses[mi].s; }
       var packSpread = clamp(maxS - minS, 0, 24);
@@ -1381,7 +1359,6 @@
       ctx.camera.lookAt(rt.camCurrentLook);
       rt.standRoofMat.opacity = (ctx.camera.position.z > 72.0) ? 0.14 : 1.0;
 
-      // 季節パーティクル
       var sDef = SEASONS[rt.getSeasonIdx()], pArr = rt.pGeo.attributes.position.array;
       for (var pi3 = 0; pi3 < rt.pSeeds.length; pi3++) {
         var ix = pi3 * 3;
@@ -1396,7 +1373,6 @@
       }
       rt.pGeo.attributes.position.needsUpdate = true;
 
-      // HUD＆歓声更新
       var dEl = document.getElementById('rc-dist');
       if (st.mode === 'spurt') {
         var rm = Math.max(0, Math.round((GOAL_S - leadHorse.s) * DIST_SCALE));
