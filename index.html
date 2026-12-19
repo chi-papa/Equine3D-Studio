@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Equine3D Studio</title>
+  <link rel="stylesheet" href="css/shell.css" />
+  <script>
+    window.__equineShowError = function (msg) {
+      var bar = document.getElementById('global-error-bar');
+      var txt = document.getElementById('global-error-msg');
+      var ld = document.getElementById('global-loading');
+      if (ld) ld.style.display = 'none';
+      if (bar && txt) {
+        txt.textContent = String(msg);
+        bar.classList.add('show');
+      }
+    };
+    window.onerror = function (m, s, l) {
+      window.__equineShowError(m + (l ? ' (L' + l + ')' : ''));
+    };
+    window.addEventListener('unhandledrejection', function (e) {
+      window.__equineShowError(e && e.reason ? String(e.reason) : 'Unhandled Promise Rejection');
+    });
+  </script>
+</head>
+<body data-theme="dark">
+  <!-- グローバルエラー監視 -->
+  <div id="global-error-bar">
+    <span id="global-error-msg"></span>
+    <button type="button" id="global-error-close">×</button>
+  </div>
+
+  <!-- ローディング表示 -->
+  <div id="global-loading">EQUINE3D 起動中...</div>
+
+  <!-- 共有3Dキャンバス -->
+  <div id="canvas-container"></div>
+
+  <!-- プラグイン固有HUDマウント領域 -->
+  <div id="plugin-hud"></div>
+
+  <!-- プラグイン固有モーダルマウント領域 -->
+  <div id="plugin-modal"></div>
+
+  <!-- 共通トースト通知 -->
+  <div id="global-toast"></div>
+
+  <!-- グローバル・シーン切替スイッチャー（最下部バー） -->
+  <nav id="global-nav" aria-label="シーン切替"></nav>
+
+  <!-- 1. コア基盤 -->
+  <script src="js/core/store.js"></script>
+  <script src="js/core/kernel.js"></script>
+
+  <!-- 2. 共通3D・サウンド基盤（第2回で順次有効化） -->
+  <!-- <script src="js/core/audio.js"></script> -->
+  <!-- <script src="js/core/coat-patterns.js"></script> -->
+  <!-- <script src="js/core/horse-factory.js"></script> -->
+  <!-- <script src="js/core/mascots.js"></script> -->
+  <!-- <script src="js/core/jockey-system.js"></script> -->
+
+  <!-- 3. シーンプラグイン群（第3〜6回で順次有効化） -->
+  <!-- <script src="js/plugins/breeding.plugin.js"></script> -->
+  <!-- <script src="js/plugins/stable.plugin.js"></script> -->
+  <!-- <script src="js/plugins/paddock.plugin.js"></script> -->
+  <!-- <script src="js/plugins/race.plugin.js"></script> -->
+
+  <script>
+    window.addEventListener('load', function () {
+      if (window.EquineKernel) {
+        window.EquineKernel.boot();
+      } else {
+        window.__equineShowError('EquineKernel の読み込みに失敗しました');
+      }
+    });
+  </script>
+</body>
+</html>
