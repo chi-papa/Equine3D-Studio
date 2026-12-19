@@ -29,11 +29,12 @@
     }
   };
 
-  // シーン破棄ユーティリティ（Three.js r128のuserData未定義ガード付き）
+  // シーン破棄ユーティリティ（Three.js r128 の userData 未定義に完全対応）
   function disposeObject3D(root) {
     if (!root) return;
     root.traverse(function (obj) {
-      var ud = (obj && obj.userData) ? obj.userData : {};
+      if (!obj) return;
+      var ud = obj.userData || {};
       if (obj.geometry && !ud.sharedGeo) {
         try { obj.geometry.dispose(); } catch (e) {}
       }
@@ -67,7 +68,6 @@
     _toastTimer: null,
     _fallbackScene: null,
 
-    // プラグイン登録API
     registerPlugin: function (def) {
       if (!def || !def.id) throw new Error('Plugin requires an id');
       if (!this.plugins[def.id]) {
@@ -100,6 +100,7 @@
       if (!nav) return;
       if (this.pluginOrder.length === 0) {
         nav.innerHTML = '<span class="gnav-empty">Equine3D Kernel Ready — プラグイン待機中</span>';
+        EventBus.emit('kernel:navRendered', {});
         return;
       }
       var html = '';
@@ -114,7 +115,6 @@
       EventBus.emit('kernel:navRendered', {});
     },
 
-    // プラグイン切替（旧プラグインの完全クリーンアップ＋新シーン構築）
     activatePlugin: function (pluginId, launchParams) {
       var next = this.plugins[pluginId];
       if (!next) {
@@ -133,7 +133,7 @@
         try { this._cleanups[i](); } catch (e) {}
       }
       this._cleanups = [];
-      disposeObject3D(this.scene);
+      try { disposeObject3D(this.scene); } catch (e) { console.error(e); }
 
       // 2. DOM・テーマリセット
       var hudRoot = document.getElementById('plugin-hud');
@@ -181,7 +181,14 @@
       this.simTime = 0;
 
       if (typeof next.mount === 'function') {
-        next.mount(ctx);
+        try {
+          next.mount(ctx);
+        } catch (err) {
+          console.error('[Mount]', next.id, err);
+          if (global.__equineShowError) {
+            global.__equineShowError('[' + next.id + '] ' + (err && err.message ? err.message : String(err)));
+          }
+        }
       }
 
       this.renderGlobalNav();
@@ -222,9 +229,12 @@
       if (global.EquineStore) global.EquineStore.load();
 
       var self = this;
-      document.getElementById('global-error-close').addEventListener('click', function () {
-        document.getElementById('global-error-bar').classList.remove('show');
-      });
+      var errClose = document.getElementById('global-error-close');
+      if (errClose) {
+        errClose.addEventListener('click', function () {
+          document.getElementById('global-error-bar').classList.remove('show');
+        });
+      }
 
       document.getElementById('global-nav').addEventListener('click', function (e) {
         var btn = e.target.closest('[data-gnav]');
