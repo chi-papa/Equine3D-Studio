@@ -29,19 +29,20 @@
     }
   };
 
-  // シーン破棄ユーティリティ（プラグイン切替時のGPUリーク防止）
+  // シーン破棄ユーティリティ（Three.js r128のuserData未定義ガード付き）
   function disposeObject3D(root) {
     if (!root) return;
     root.traverse(function (obj) {
-      if (obj.geometry && !obj.userData.sharedGeo) {
+      var ud = (obj && obj.userData) ? obj.userData : {};
+      if (obj.geometry && !ud.sharedGeo) {
         try { obj.geometry.dispose(); } catch (e) {}
       }
       if (obj.material) {
         var mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (var i = 0; i < mats.length; i++) {
           var m = mats[i];
-          if (!m || (obj.userData && obj.userData.sharedMat)) continue;
-          if (m.map && !m.map.userData.cached) {
+          if (!m || ud.sharedMat) continue;
+          if (m.map && !(m.map.userData && m.map.userData.cached)) {
             try { m.map.dispose(); } catch (e) {}
           }
           try { m.dispose(); } catch (e) {}
@@ -110,6 +111,7 @@
           '<span>' + p.name + '</span></button>';
       }
       nav.innerHTML = html;
+      EventBus.emit('kernel:navRendered', {});
     },
 
     // プラグイン切替（旧プラグインの完全クリーンアップ＋新シーン構築）
