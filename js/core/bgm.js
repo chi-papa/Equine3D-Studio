@@ -54,7 +54,6 @@
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs)); } catch (e) {}
   }
 
-  // スコープ済みCSS（ダーク／パストラル両テーマへ自動追従）
   function ensureStyles() {
     if (document.getElementById('style-bgm-core')) return;
     var css = [
@@ -92,7 +91,6 @@
     document.head.appendChild(st);
   }
 
-  // 2デッキ（A/B）構成で滑らかにクロスフェード再生するBGMエンジン
   var prefs = loadPrefs();
   var decks = [new Audio(), new Audio()];
   decks[0].preload = 'auto';
@@ -107,7 +105,6 @@
   var resolvedExtCache = {};
 
   function getActiveDeck() { return decks[activeDeckIdx]; }
-  function getIdleDeck() { return decks[1 - activeDeckIdx]; }
 
   function clearFade() {
     if (fadeTimer) {
@@ -161,7 +158,6 @@
     }, 30);
   }
 
-  // 拡張子フォールバック付きで指定曲をロード＆再生
   function playTrack(trackId, opts) {
     var o = opts || {};
     var track = getTrackById(trackId);
@@ -169,7 +165,7 @@
     prefs.lastTrackId = track.id;
     savePrefs(prefs);
 
-    var nextIdx = (o.forceSameDeck) ? activeDeckIdx : (1 - activeDeckIdx);
+    var nextIdx = o.forceSameDeck ? activeDeckIdx : (1 - activeDeckIdx);
     var deck = decks[nextIdx];
     var extList = resolvedExtCache[track.id] ? [resolvedExtCache[track.id]] : EXT_CANDIDATES.slice();
     var extPos = 0;
@@ -214,7 +210,6 @@
           crossfadeTo(activeDeckIdx, prefs.volume, o.fadeMs || 850);
           syncUI();
         }).catch(function () {
-          // ブラウザ自動再生制限でブロックされた場合は次のユーザー操作時に再生
           isPlaying = false;
           syncUI();
         });
@@ -322,9 +317,6 @@
     syncUI();
   }
 
-  // ============================================================
-  // UIマウント（グローバルナビ右端「♪」ボタン＋ミニプレイヤー）
-  // ============================================================
   function ensureNavButton() {
     var nav = document.getElementById('global-nav');
     if (!nav) return;
@@ -446,9 +438,6 @@
     }
   }
 
-  // ============================================================
-  // Kernel EventBus 連携（シーン切替＆既存サウンドボタン連動）
-  // ============================================================
   function initBindings() {
     ensureStyles();
     ensureDrawer();
@@ -456,7 +445,10 @@
     syncUI();
 
     if (global.EquineKernel && global.EquineKernel.bus) {
-      // シーン切替時：ナビボタン再配置＋シーン連動モードなら自動クロスフェード
+      global.EquineKernel.bus.on('kernel:navRendered', function () {
+        ensureNavButton();
+      });
+
       global.EquineKernel.bus.on('kernel:pluginChanged', function (payload) {
         if (payload && payload.id) currentSceneId = payload.id;
         ensureNavButton();
@@ -470,7 +462,6 @@
         syncUI();
       });
 
-      // 各シーンのサウンドボタン（🔇/🔊）と連動
       global.EquineKernel.bus.on('audio:changed', function (payload) {
         if (!payload) return;
         if (payload.enabled) {
