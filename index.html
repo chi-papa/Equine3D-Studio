@@ -16,6 +16,10 @@
         bar.classList.add('show');
       }
     };
+    window.__scriptFail = function (el) {
+      var src = el && el.getAttribute('src');
+      window.__equineShowError('ファイル読込失敗（パス/ファイル名を確認）: ' + src);
+    };
     window.onerror = function (m, s, l) {
       window.__equineShowError(m + (l ? ' (L' + l + ')' : ''));
     };
@@ -50,22 +54,22 @@
   <nav id="global-nav" aria-label="シーン切替"></nav>
 
   <!-- 1. コア基盤 -->
-  <script src="js/core/store.js"></script>
-  <script src="js/core/kernel.js"></script>
+  <script src="js/core/store.js" onerror="__scriptFail(this)"></script>
+  <script src="js/core/kernel.js" onerror="__scriptFail(this)"></script>
 
-  <!-- 2. 共通3D・サウンド基盤（第2回で順次有効化） -->
-   <script src="js/core/audio.js"></script> 
-    <script src="js/core/bgm.js"></script>
-   <script src="js/core/coat-patterns.js"></script> 
-   <script src="js/core/horse-factory.js"></script> 
-   <script src="js/core/mascots.js"></script> 
-  <script src="js/core/jockey-system.js"></script> 
+  <!-- 2. 共通3D・サウンド・BGM基盤 -->
+  <script src="js/core/audio.js" onerror="__scriptFail(this)"></script>
+  <script src="js/core/bgm.js" onerror="__scriptFail(this)"></script>
+  <script src="js/core/coat-patterns.js" onerror="__scriptFail(this)"></script>
+  <script src="js/core/horse-factory.js" onerror="__scriptFail(this)"></script>
+  <script src="js/core/mascots.js" onerror="__scriptFail(this)"></script>
+  <script src="js/core/jockey-system.js" onerror="__scriptFail(this)"></script>
 
-  <!-- 3. シーンプラグイン群（第3〜6回で順次有効化） -->
-  <script src="js/plugins/breeding.plugin.js"></script> 
-  <script src="js/plugins/stable.plugin.js"></script> 
-  <script src="js/plugins/paddock.plugin.js"></script> 
-  <script src="js/plugins/race.plugin.js"></script> 
+  <!-- 3. シーンプラグイン群（並び順がそのまま下部ナビの順番になります） -->
+  <script src="js/plugins/breeding.plugin.js" onerror="__scriptFail(this)"></script>
+  <script src="js/plugins/stable.plugin.js" onerror="__scriptFail(this)"></script>
+  <script src="js/plugins/paddock.plugin.js" onerror="__scriptFail(this)"></script>
+  <script src="js/plugins/race.plugin.js" onerror="__scriptFail(this)"></script>
 
   <script>
     window.addEventListener('load', function () {
