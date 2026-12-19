@@ -1,4 +1,4 @@
-(function (global) {
+さ(function (global) {
   'use strict';
 
   function clamp(v, mn, mx) { return v < mn ? mn : (v > mx ? mx : v); }
@@ -30,9 +30,6 @@
     return h >>> 0;
   }
 
-  // ============================================================
-  // 1. 共通遺伝・性格レジストリ（厩舎プラグイン等からも参照可能）
-  // ============================================================
   var STAT_KEYS = ['speed', 'stamina', 'power', 'accel', 'guts'];
   var PERSONALITY_AXES = ['courage', 'calm', 'curiosity', 'affection', 'spirit', 'docility'];
   var AXIS_LABELS = {
@@ -167,7 +164,6 @@
     };
   }
 
-  // 30頭ロスター初期化
   var LINES = ['SS', 'ND', 'MP', 'RT', 'HH'];
   var APTITUDES = ['芝・短距離', '芝・マイル', '芝・中距離', '芝・長距離', 'ダート・マイル', 'ダート・中距離', '芝/ダート万能'];
   var MARE_NAMES = [
@@ -277,7 +273,6 @@
     return { mares: mares, stallions: stallions };
   }
 
-  // 配合診断 & 遺伝エンジン
   function calcInbreedScore(sire, dam) {
     var score = 0;
     if (sire.sireLine === dam.sireLine) score += 0.16;
@@ -362,7 +357,6 @@
     var diag = diagnosePairing(sire, dam);
     var inbreedScore = diag.inbreedScore;
 
-    // 1. 能力（rngのみ）
     var stats_cap = {}, stats = {};
     var nicksBonus = diag.nicksScore >= 80 ? 3.5 : (diag.nicksScore >= 70 ? 1.5 : 0);
     for (var i = 0; i < STAT_KEYS.length; i++) {
@@ -374,7 +368,6 @@
       stats[k] = Math.round(clamp(stats_cap[k] * (0.48 + rng() * 0.10), 25, 72));
     }
 
-    // 2. 毛色・12柄・体格（rngのみ）
     var coatRoll = rng();
     var coat = coatRoll < 0.45 ? dam.coat : (coatRoll < 0.90 ? sire.coat : Coats.COAT_IDS[Math.floor(rng() * Coats.COAT_IDS.length)]);
     var patRoll = rng();
@@ -386,7 +379,6 @@
     }
     var muscleLevel = Number(clamp((sire.muscleLevel + dam.muscleLevel) * 0.5 + gauss(rng) * 0.08, 0.25, 0.85).toFixed(3));
 
-    // 3. 性格（rngPのみ — 能力乱数と完全分離）
     var axes = {};
     var sigma = 12 * (1 + inbreedScore * 3);
     for (var a = 0; a < PERSONALITY_AXES.length; a++) {
@@ -499,7 +491,6 @@
     return Store ? Store.normalizeHorse(rawFoal) : rawFoal;
   }
 
-  // 共有ユーティリティをグローバル公開（厩舎での性格観察・コンソール検証用）
   global.EquineBreeding = {
     STAT_KEYS: STAT_KEYS,
     PERSONALITY_AXES: PERSONALITY_AXES,
@@ -539,9 +530,6 @@
     }
   };
 
-  // ============================================================
-  // 2. スコープ済みCSS注入（1度だけ）
-  // ============================================================
   function ensureStyles() {
     if (document.getElementById('style-breeding-plugin')) return;
     var css = [
@@ -658,9 +646,6 @@
     dice: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1"/><circle cx="15.5" cy="15.5" r="1"/><circle cx="12" cy="12" r="1"/></svg>'
   };
 
-  // ============================================================
-  // 3. 繁殖牧場プラグイン本体
-  // ============================================================
   var uiState = {
     activeTab: 'mare',
     selectedMareId: 'm1',
@@ -677,7 +662,7 @@
     birthWobbleAmp: 1.0
   };
 
-  var rt = null; // ランタイム3D参照
+  var rt = null;
 
   function buildRadarSVG(primaryStats, secondaryStats, size) {
     var s = size || 122;
@@ -757,6 +742,33 @@
     return b;
   }
 
+  function animPastureHorse(rig, simTime, offset, isBirthFoal) {
+    if (!rig.root.visible || !rig.horseData) return;
+    var axes = rig.horseData.personality.axes;
+    var breath = Math.sin(simTime * 1.6 + offset) * 0.012;
+    var grazeCycle = Math.sin(simTime * 0.45 + offset);
+    var grazeDip = (!isBirthFoal && grazeCycle > 0.55) ? (grazeCycle - 0.55) * 1.45 : 0;
+
+    rig.body.position.y = breath;
+    rig.body.rotation.z = 0;
+    rig.lowerNeck.rotation.x = 0.44 + grazeDip + Math.sin(simTime * 1.1 + offset) * 0.025;
+    rig.upperNeck.rotation.x = 0.08 + grazeDip * 0.35;
+    rig.head.rotation.x = 0.24 - grazeDip * 0.25;
+    rig.head.rotation.y = Math.sin(simTime * 0.6 + offset) * lerp(0.04, 0.16, axes.curiosity / 100);
+
+    var earF = lerp(4.0, 1.4, axes.calm / 100);
+    rig.ears[0].rotation.x = Math.sin(simTime * earF + offset) * 0.12;
+    rig.ears[1].rotation.x = -Math.sin(simTime * earF + offset) * 0.10;
+    rig.tail1.rotation.z = Math.sin(simTime * 1.5 + offset) * 0.09;
+    rig.tail2.rotation.z = Math.sin(simTime * 1.5 + offset - 0.5) * 0.12;
+
+    if (isBirthFoal && uiState.birthTimer > 0) {
+      var prog = clamp(uiState.birthTimer / 3.2, 0, 1);
+      rig.body.rotation.z = Math.sin(simTime * 9.0) * 0.055 * uiState.birthWobbleAmp * prog;
+      rig.body.position.y = breath - prog * 0.10;
+    }
+  }
+
   var BreedingPlugin = {
     id: 'breeding',
     name: '繁殖牧場',
@@ -773,7 +785,6 @@
       var Factory = global.EquineHorseFactory;
       var bData = ensureBreedingStore(ctx.store);
 
-      // 1. 3D パストラル牧場環境構築
       ctx.scene.fog = new THREE.Fog(0xd8e8dc, 22, 74);
       var ranchGroup = new THREE.Group();
       var cloudsGroup = new THREE.Group();
@@ -782,8 +793,7 @@
       var particlesGroup = new THREE.Group();
       ctx.scene.add(ranchGroup, cloudsGroup, treesGroup, horsesGroup, particlesGroup);
 
-      var hemiLight = new THREE.HemisphereLight(0xd4ecff, 0x6f9458, 0.85);
-      ctx.scene.add(hemiLight);
+      ctx.scene.add(new THREE.HemisphereLight(0xd4ecff, 0x6f9458, 0.85));
       var sunLight = new THREE.DirectionalLight(0xfff5e0, 1.15);
       sunLight.position.set(14, 22, 12);
       sunLight.castShadow = true;
@@ -798,7 +808,6 @@
       sunLight.shadow.bias = -0.0005;
       ctx.scene.add(sunLight);
 
-      // スカイドーム
       var skyC = document.createElement('canvas');
       skyC.width = 16; skyC.height = 256;
       var sg = skyC.getContext('2d');
@@ -814,7 +823,6 @@
         new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(skyC), side: THREE.BackSide, fog: false })
       ));
 
-      // 牧草地丘陵地形
       var mC = document.createElement('canvas');
       mC.width = 256; mC.height = 256;
       var mg = mC.getContext('2d');
@@ -846,7 +854,6 @@
       terrain.receiveShadow = true;
       ranchGroup.add(terrain);
 
-      // 白木柵（r = 8.6）
       var fenceMat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.72 });
       var fenceSegs = 20, fenceR = 8.6;
       for (var fi = 0; fi < fenceSegs; fi++) {
@@ -855,21 +862,15 @@
         var x1 = Math.cos(a1) * fenceR, z1 = Math.sin(a1) * fenceR;
         var x2 = Math.cos(a2) * fenceR, z2 = Math.sin(a2) * fenceR;
         var post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.18, 0.14), fenceMat);
-        post.position.set(x1, 0.59, z1);
-        post.castShadow = true;
-        ranchGroup.add(post);
-        var len = Math.hypot(x2 - x1, z2 - z1);
-        var ang = Math.atan2(x2 - x1, z2 - z1);
+        post.position.set(x1, 0.59, z1); post.castShadow = true; ranchGroup.add(post);
+        var len = Math.hypot(x2 - x1, z2 - z1), ang = Math.atan2(x2 - x1, z2 - z1);
         for (var ry = 0; ry < 2; ry++) {
           var rail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, len), fenceMat);
           rail.position.set((x1 + x2) * 0.5, ry === 0 ? 0.92 : 0.52, (z1 + z2) * 0.5);
-          rail.rotation.y = ang;
-          rail.castShadow = true;
-          ranchGroup.add(rail);
+          rail.rotation.y = ang; rail.castShadow = true; ranchGroup.add(rail);
         }
       }
 
-      // 周囲の木々
       var trunkMat = new THREE.MeshStandardMaterial({ color: 0x6e4f3a, roughness: 0.9 });
       var leafMats = [
         new THREE.MeshStandardMaterial({ color: 0x4c8248, roughness: 0.85 }),
@@ -889,14 +890,11 @@
         var c3 = new THREE.Mesh(new THREE.SphereGeometry(0.88, 10, 8), leafMats[(ti + 2) % 3]);
         c3.position.set(-0.6, -0.2, -0.25); crown.add(c3);
         tree.add(crown);
-        tree.position.set(tc[0], 0, tc[1]);
-        tree.scale.setScalar(tc[2]);
-        tree.userData.crown = crown;
-        tree.userData.phase = ti * 1.1;
+        tree.position.set(tc[0], 0, tc[1]); tree.scale.setScalar(tc[2]);
+        tree.userData.crown = crown; tree.userData.phase = ti * 1.1;
         treesGroup.add(tree);
       }
 
-      // 浮かぶ雲
       var cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.88, fog: false });
       for (var ci = 0; ci < 7; ci++) {
         var cl = new THREE.Group();
@@ -908,7 +906,6 @@
         cloudsGroup.add(cl);
       }
 
-      // そよ風パーティクル
       var BREEZE_N = 65;
       var breezePos = new Float32Array(BREEZE_N * 3);
       var breezeMeta = [];
@@ -921,13 +918,11 @@
       breezeGeo.setAttribute('position', new THREE.BufferAttribute(breezePos, 3));
       particlesGroup.add(new THREE.Points(breezeGeo, new THREE.PointsMaterial({ color: 0xfff8dc, size: 0.065, transparent: true, opacity: 0.72, depthWrite: false })));
 
-      // 統一3Dサラブレッド（母馬＆仔馬）
       var mareRig = Factory.buildHorse({ castShadow: true, dropShadow: false });
       var foalRig = Factory.buildHorse({ castShadow: true, dropShadow: false });
       foalRig.root.visible = false;
       horsesGroup.add(mareRig.root, foalRig.root);
 
-      // 2. カメラ＆オービット状態
       var camState = {
         yaw: 0.72, pitch: 0.17, dist: 4.9,
         targetYaw: 0.72, targetPitch: 0.17, targetDist: 4.9,
@@ -937,19 +932,12 @@
       };
 
       rt = {
-        ctx: ctx,
-        bData: bData,
-        mareRig: mareRig,
-        foalRig: foalRig,
-        treesGroup: treesGroup,
-        cloudsGroup: cloudsGroup,
-        breezeGeo: breezeGeo,
-        breezePos: breezePos,
-        breezeMeta: breezeMeta,
+        ctx: ctx, bData: bData, mareRig: mareRig, foalRig: foalRig,
+        treesGroup: treesGroup, cloudsGroup: cloudsGroup,
+        breezeGeo: breezeGeo, breezePos: breezePos, breezeMeta: breezeMeta,
         camState: camState
       };
 
-      // 3. HUD & モーダルDOM構築
       ctx.hudRoot.innerHTML =
         '<div id="br-root" class="br-root">' +
           '<div class="br-top">' +
@@ -1002,7 +990,7 @@
             '</div>' +
             '<div id="br-promote-list" class="br-list"></div>' +
             '<p class="br-sec-lbl" style="margin-bottom:2px;">またはJSONを貼り付け</p>' +
-            '<textarea id="br-promote-json" class="br-json" style="height:84px;" placeholder=\'{"name":"サクラミライ","coat":"chestnut",...}\'></textarea>' +
+            '<textarea id="br-promote-json" class="br-json" style="height:84px;" placeholder="{&quot;name&quot;:&quot;サクラミライ&quot;,&quot;coat&quot;:&quot;chestnut&quot;}"></textarea>' +
             '<div class="br-brow" style="margin:0;">' +
               '<button type="button" class="br-pbtn" data-action="import-promote-json">JSONから繁殖入り</button>' +
               '<button type="button" class="br-sbtn" data-action="promote-sample">引退馬サンプル登録</button>' +
@@ -1020,7 +1008,6 @@
           '</div>' +
         '</div>';
 
-      // 4. ヘルパー群
       function getMare(id) {
         var tid = id || uiState.selectedMareId;
         for (var i = 0; i < bData.mares.length; i++) if (bData.mares[i].id === tid) return bData.mares[i];
@@ -1397,7 +1384,6 @@
         ctx.registerCleanup(function () { clearTimeout(timerId); });
       }
 
-      // 5. オービット操作（ctx.onDOMで自動クリーンアップ）
       var isDragging = false, lastX = 0, lastY = 0, pinchDist = 0;
       ctx.onDOM(ctx.canvas, 'pointerdown', function (e) {
         isDragging = true; camState.userDragging = true; lastX = e.clientX; lastY = e.clientY;
@@ -1426,7 +1412,6 @@
         }
       }, { passive: true });
 
-      // 6. HUD & モーダルイベント委譲
       function handleClick(e) {
         var btn = e.target.closest('[data-action]');
         if (!btn) return;
@@ -1441,7 +1426,7 @@
           return;
         }
         if (action === 'toggle-showcase') {
-          if (ctx.audio.playWoodClick) ctx.audio.playWoodClick();
+          if (ctx.audio.playWoodClickさ ctx.audio.playWoodClick();
           uiState.showcase = !uiState.showcase;
           document.getElementById('br-root').classList.toggle('showcase', uiState.showcase);
           btn.classList.toggle('active', uiState.showcase);
@@ -1490,4 +1475,171 @@
           ctx.store.save();
           if (ctx.audio.playBook) ctx.audio.playBook();
           renderHeader(); renderSheet();
-          ctx.toast(mare
+          ctx.toast(mare.name + ' の種付けが完了しました（翌年春に出産）');
+          ctx.bus.emit('breeding:booked', { mare: mare, sire: sire });
+          return;
+        }
+        if (action === 'select-foal') {
+          if (ctx.audio.playWoodClick) ctx.audio.playWoodClick();
+          uiState.selectedFoalId = id; uiState.pastureView = 'pair'; syncPasture3D(); renderHeader(); renderSheet();
+          return;
+        }
+        if (action === 'random-foal-name') {
+          if (ctx.audio.playWoodClick) ctx.audio.playWoodClick();
+          var rf = getFoal(); if (!rf) return;
+          rf.name = randomFoalName((Date.now() ^ Math.floor(Math.random() * 99999)) >>> 0);
+          var inp = document.getElementById('br-foal-name'); if (inp) inp.value = rf.name;
+          ctx.store.save(); renderHeader();
+          return;
+        }
+        if (action === 'send-to-stable') {
+          if (ctx.audio.playBook) ctx.audio.playBook();
+          var sf = getFoal(); if (!sf) return;
+          var nEl = document.getElementById('br-foal-name');
+          if (nEl && nEl.value.trim()) sf.name = nEl.value.trim();
+          var slotIdx = parseInt(id, 10) || 0;
+          ctx.store.sendFoalToStable(sf, slotIdx);
+          ctx.toast(sf.name + ' を厩舎 ' + (slotIdx + 1) + '号馬房へ入厩させました！');
+          if (ctx.kernel.plugins.stable) {
+            ctx.switchTo('stable');
+          } else {
+            renderHeader(); renderSheet();
+          }
+          return;
+        }
+        if (action === 'graduate-foal') {
+          if (ctx.audio.playBook) ctx.audio.playBook();
+          var gf = getFoal(); if (!gf) return;
+          var gnEl = document.getElementById('br-foal-name');
+          if (gnEl && gnEl.value.trim()) gf.name = gnEl.value.trim();
+          promoteHorseToBreeding(gf, id);
+          return;
+        }
+        if (action === 'open-json') {
+          if (ctx.audio.playWoodClick) ctx.audio.playWoodClick();
+          var jf = getFoal(); if (!jf) return;
+          document.getElementById('br-json-area').value = JSON.stringify(jf, null, 2);
+          document.getElementById('br-json-modal').classList.add('open');
+          return;
+        }
+        if (action === 'close-json') { document.getElementById('br-json-modal').classList.remove('open'); return; }
+        if (action === 'copy-json') {
+          var ta = document.getElementById('br-json-area'); ta.select();
+          try { document.execCommand('copy'); ctx.toast('JSONをコピーしました'); }
+          catch (err) { ctx.toast('テキストを選択してコピーしてください'); }
+          return;
+        }
+        if (action === 'open-promote') {
+          if (ctx.audio.playWoodClick) ctx.audio.playWoodClick();
+          uiState.promoteRole = uiState.activeTab === 'stallion' ? 'stallion' : 'mare';
+          renderPromoteModal();
+          document.getElementById('br-promote-modal').classList.add('open');
+          return;
+        }
+        if (action === 'close-promote') { document.getElementById('br-promote-modal').classList.remove('open'); return; }
+        if (action === 'set-promote-role') { uiState.promoteRole = id; renderPromoteModal(); return; }
+        if (action === 'promote-stable-horse') {
+          if (ctx.audio.playBook) ctx.audio.playBook();
+          var stH = ctx.store.state.stable.horses[parseInt(id, 10)];
+          if (stH) promoteHorseToBreeding(stH, uiState.promoteRole);
+          document.getElementById('br-promote-modal').classList.remove('open');
+          return;
+        }
+        if (action === 'promote-saved-foal') {
+          if (ctx.audio.playBook) ctx.audio.playBook();
+          var pf = getFoal(id);
+          if (pf) promoteHorseToBreeding(pf, uiState.promoteRole);
+          document.getElementById('br-promote-modal').classList.remove('open');
+          return;
+        }
+        if (action === 'import-promote-json') {
+          try {
+            var obj = JSON.parse(document.getElementById('br-promote-json').value.trim());
+            promoteHorseToBreeding(obj, uiState.promoteRole);
+            document.getElementById('br-promote-modal').classList.remove('open');
+          } catch (err) { ctx.toast('JSONの形式を確認してください'); }
+          return;
+        }
+        if (action === 'promote-sample') {
+          if (ctx.audio.playBook) ctx.audio.playBook();
+          promoteHorseToBreeding({
+            name: uiState.promoteRole === 'mare' ? 'サクラミライ' : 'ミッドナイトキング',
+            coat: uiState.promoteRole === 'mare' ? 'chestnut' : 'indigo',
+            pattern: uiState.promoteRole === 'mare' ? 'sakura' : 'kintsugi',
+            blaze: 2, socks: [1, 1, 2, 2], muscleLevel: 0.62,
+            stats_cap: { speed: 88, stamina: 84, power: 82, accel: 90, guts: 86 },
+            personality: buildPersonality(9988, [72, 68, 60, 74, 82, 70], ['serious', 'wind_lover'], false)
+          }, uiState.promoteRole);
+          document.getElementById('br-promote-modal').classList.remove('open');
+        }
+      }
+
+      ctx.onDOM(ctx.hudRoot, 'click', handleClick);
+      ctx.onDOM(ctx.modalRoot, 'click', handleClick);
+      ctx.onDOM(ctx.hudRoot, 'input', function (e) {
+        var kind = e.target.getAttribute('data-input');
+        if (kind === 'mare-search') { uiState.mareSearch = e.target.value.trim(); renderSheet(); }
+        if (kind === 'stallion-search') { uiState.stallionSearch = e.target.value.trim(); renderSheet(); }
+      });
+
+      uiState.showcase = false;
+      syncPasture3D();
+      renderHeader();
+      renderSheet();
+    },
+
+    update: function (dt, simTime, ctx) {
+      if (!rt) return;
+      if (uiState.birthTimer > 0) uiState.birthTimer = Math.max(0, uiState.birthTimer - dt);
+
+      animPastureHorse(rt.mareRig, simTime, 0.0, false);
+      animPastureHorse(rt.foalRig, simTime, 1.4, uiState.pastureView !== 'adult');
+
+      for (var ti = 0; ti < rt.treesGroup.children.length; ti++) {
+        var tr = rt.treesGroup.children[ti];
+        if (tr.userData.crown) tr.userData.crown.rotation.z = Math.sin(simTime * 0.9 + tr.userData.phase) * 0.03;
+      }
+      for (var ci = 0; ci < rt.cloudsGroup.children.length; ci++) {
+        var cl = rt.cloudsGroup.children[ci];
+        cl.position.x += cl.userData.speed * dt;
+        if (cl.position.x > 48) cl.position.x = -48;
+      }
+      for (var bp = 0; bp < rt.breezeMeta.length; bp++) {
+        var bm = rt.breezeMeta[bp];
+        bm.x += bm.spd * dt;
+        if (bm.x > 7.5) bm.x = -7.5;
+        rt.breezePos[bp * 3] = bm.x;
+        rt.breezePos[bp * 3 + 1] = bm.y + Math.sin(simTime * 1.1 + bm.ph) * 0.18;
+        rt.breezePos[bp * 3 + 2] = bm.z + Math.cos(simTime * 0.8 + bm.ph) * 0.15;
+      }
+      rt.breezeGeo.attributes.position.needsUpdate = true;
+
+      var cs = rt.camState;
+      var k = 1 - Math.exp(-6.0 * dt);
+      cs.yaw = lerp(cs.yaw, cs.targetYaw, k);
+      cs.pitch = lerp(cs.pitch, cs.targetPitch, k);
+      cs.dist = lerp(cs.dist, cs.targetDist, k);
+      cs.look.lerp(cs.targetLook, k);
+
+      ctx.camera.position.set(
+        cs.look.x + Math.sin(cs.yaw) * Math.cos(cs.pitch) * cs.dist,
+        cs.look.y + Math.sin(cs.pitch) * cs.dist,
+        cs.look.z + Math.cos(cs.yaw) * Math.cos(cs.pitch) * cs.dist
+      );
+      ctx.camera.lookAt(cs.look);
+    },
+
+    onResize: function () {
+      if (rt && rt.updateCameraTargets) rt.updateCameraTargets();
+    },
+
+    unmount: function (ctx) {
+      ctx.kernel.setGlobalNavVisible(true);
+      rt = null;
+    }
+  };
+
+  if (global.EquineKernel) {
+    global.EquineKernel.registerPlugin(BreedingPlugin);
+  }
+})(window);
