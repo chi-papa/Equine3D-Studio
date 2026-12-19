@@ -3,1400 +3,1250 @@
 
   function clamp(v, mn, mx) { return v < mn ? mn : (v > mx ? mx : v); }
   function lerp(a, b, t) { return a + (b - a) * t; }
-  function smoothstep(e0, e1, x) {
-    var t = clamp((x - e0) / (e1 - e0), 0, 1);
-    return t * t * (3 - 2 * t);
-  }
-  function hash01(n) {
-    var x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-    return x - Math.floor(x);
+  function lerpAngle(a, b, t) {
+    var d = ((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    return a + d * t;
   }
 
-  var TRACK = {
-    straight: 170,
-    halfS: 85,
-    radius: 48,
-    turfWidth: 14.5,
-    goalX: 58,
-    gateX: -54,
-    hurdleX: 12
-  };
-  var TURN_LEN = Math.PI * TRACK.radius;
-  var LAP_LEN = TRACK.straight * 2 + TURN_LEN * 2;
-  var GOAL_S = TRACK.halfS + TRACK.goalX;
-  var SPURT_START_S = -121.5;
-  var DIST_SCALE = 1.55;
+  var PADDOCK_R = 24.0;
+  var TROUGH_POS = { x: -11.0, z: -9.0 };
+  var HAY_POS = { x: 6.5, z: -14.5 };
+  var DOG_ID = 99;
+  var CAT_ID = 100;
 
-  var RACES_NEXT_MAP = { r1: 'r2', r2: 'r3', r3: 'r4', r4: 'r1' };
+  function getTerrainY(x, z) {
+    return Math.sin(x * 0.07) * 0.22 + Math.cos(z * 0.08) * 0.20;
+  }
 
   var SEASONS = [
-    { key: 'spring', label: '🌸 春', fogCol: 0xf0e4ee, fogDensity: 0.0010, hemiSky: 0xfff5f9, hemiGnd: 0x3f6212, hemiInt: 0.96, sunCol: 0xfff6e5, sunInt: 1.24, sunOff: [-28, 52, -48], turfTint: 0xf6fff4, pSize: 0.34, pOpacity: 0.88, pFall: 0.80, pDrift: 1.60 },
-    { key: 'summer', label: '🌻 夏', fogCol: 0xcbe9ff, fogDensity: 0.0009, hemiSky: 0xe0f2fe, hemiGnd: 0x166534, hemiInt: 0.98, sunCol: 0xffffff, sunInt: 1.32, sunOff: [22, 76, -34],  turfTint: 0xeaffea, pSize: 0.28, pOpacity: 0.65, pFall: 0.14, pDrift: 0.55 },
-    { key: 'autumn', label: '🍁 秋', fogCol: 0xe8a87c, fogDensity: 0.0010, hemiSky: 0xfed7aa, hemiGnd: 0x713f12, hemiInt: 0.90, sunCol: 0xffa64d, sunInt: 1.28, sunOff: [16, 26, -64],  turfTint: 0xffe4bd, pSize: 0.36, pOpacity: 0.90, pFall: 1.05, pDrift: 1.90 },
-    { key: 'winter', label: '❄️ 冬', fogCol: 0xdceafb, fogDensity: 0.0010, hemiSky: 0xf0f7ff, hemiGnd: 0x475569, hemiInt: 0.94, sunCol: 0xf0f9ff, sunInt: 1.15, sunOff: [-18, 36, -56], turfTint: 0xdbe7e8, pSize: 0.32, pOpacity: 0.92, pFall: 1.20, pDrift: 0.80 }
+    { key: 'spring', label: '🌸 春', grass: 0x6cb852, leaf: 0xf9a8d4, mtn: 0x7a96c2, pCol: 0xffc0da, pFall: 0.75, pDrift: 1.4 },
+    { key: 'summer', label: '🌻 夏', grass: 0x3fa34d, leaf: 0x228b22, mtn: 0x46797a, pCol: 0xfef08a, pFall: 0.10, pDrift: 0.9 },
+    { key: 'autumn', label: '🍁 秋', grass: 0xa68a3e, leaf: 0xea580c, mtn: 0x7c5460, pCol: 0xf97316, pFall: 0.95, pDrift: 1.7 },
+    { key: 'winter', label: '⛄ 冬', grass: 0xdbe7ec, leaf: 0xe2e8f0, mtn: 0x8ea7c4, pCol: 0xffffff, pFall: 1.15, pDrift: 0.7 }
   ];
 
-  var JRA_STALLS = [
-    { num: 1, bg: '#f8fafc', fg: '#111827', hex: 0xf8fafc },
-    { num: 2, bg: '#1e293b', fg: '#ffffff', hex: 0x1e293b },
-    { num: 3, bg: '#dc2626', fg: '#ffffff', hex: 0xdc2626 },
-    { num: 4, bg: '#2563eb', fg: '#ffffff', hex: 0x2563eb },
-    { num: 5, bg: '#eab308', fg: '#111827', hex: 0xeab308 },
-    { num: 6, bg: '#16a34a', fg: '#ffffff', hex: 0x16a34a },
-    { num: 7, bg: '#f97316', fg: '#ffffff', hex: 0xf97316 },
-    { num: 8, bg: '#ec4899', fg: '#ffffff', hex: 0xec4899 }
+  var TIMES = [
+    { key: 'morning', label: '🌅 朝', skyTop: '#3b82f6', skyBot: '#fde68a', fog: 0xf5dfc4, hemi: 0xffedd5, sun: 0xfde68a, sInt: 0.95, hInt: 0.85, sPos: [30, 14, -18], night: false },
+    { key: 'day',     label: '☀ 昼', skyTop: '#1d6fd1', skyBot: '#cce9ff', fog: 0xc2e2fc, hemi: 0xf0f9ff, sun: 0xffffff, sInt: 1.18, hInt: 0.96, sPos: [20, 36, 18],  night: false },
+    { key: 'evening', label: '🌇 夕', skyTop: '#3b2d66', skyBot: '#fb923c', fog: 0xe89968, hemi: 0xfdba74, sun: 0xff8a3d, sInt: 1.10, hInt: 0.78, sPos: [-32, 11, -16], night: false },
+    { key: 'night',   label: '🌙 夜', skyTop: '#070b1a', skyBot: '#1c2b4a', fog: 0x131d33, hemi: 0x475569, sun: 0x93c5fd, sInt: 0.36, hInt: 0.45, sPos: [-18, 28, -22], night: true }
   ];
 
-  var seasonTexCache = {};
-  var particleTexCache = {};
-  var pondTexCache = {};
+  var TREAT_COLORS = { carrot: 0xf97316, apple: 0xdc2626, sugar: 0xf8fafc, grass: 0x22c55e };
+  var TREAT_NAMES = { carrot: 'ニンジン', apple: 'リンゴ', sugar: '角砂糖', grass: '青草' };
 
-  function buildParticleTexture(THREE, seasonKey) {
-    if (particleTexCache[seasonKey]) return particleTexCache[seasonKey];
-    var c = document.createElement('canvas'); c.width = 64; c.height = 64;
-    var g = c.getContext('2d');
-    if (seasonKey === 'spring') {
-      g.save(); g.translate(32, 32); g.rotate(-0.4);
-      var pg = g.createLinearGradient(-14, -18, 14, 18);
-      pg.addColorStop(0, '#fff5f9'); pg.addColorStop(0.6, '#ffb7d5'); pg.addColorStop(1, '#f472b6');
-      g.fillStyle = pg;
-      g.beginPath(); g.moveTo(0, 20); g.bezierCurveTo(-18, 8, -20, -14, -4, -20);
-      g.lineTo(0, -12); g.lineTo(4, -20); g.bezierCurveTo(20, -14, 18, 8, 0, 20); g.closePath(); g.fill(); g.restore();
-    } else if (seasonKey === 'summer') {
-      var sg = g.createRadialGradient(32, 32, 2, 32, 32, 26);
-      sg.addColorStop(0, 'rgba(255,255,245,1)'); sg.addColorStop(0.4, 'rgba(254,249,195,0.8)'); sg.addColorStop(1, 'rgba(186,230,253,0)');
-      g.fillStyle = sg; g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2); g.fill();
-    } else if (seasonKey === 'autumn') {
-      g.save(); g.translate(32, 34);
-      var ag = g.createRadialGradient(0, 0, 2, 0, 0, 24);
-      ag.addColorStop(0, '#fde047'); ag.addColorStop(0.5, '#ea580c'); ag.addColorStop(1, '#b91c1c');
-      g.fillStyle = ag;
-      var angs = [-2.2, -1.1, 0, 1.1, 2.2], lens = [15, 21, 24, 21, 15];
-      g.beginPath(); g.moveTo(0, 12);
-      for (var i = 0; i < 5; i++) {
-        var a = angs[i] - Math.PI / 2, l = lens[i];
-        g.lineTo(Math.cos(a - 0.26) * l * 0.45, Math.sin(a - 0.26) * l * 0.45);
-        g.lineTo(Math.cos(a) * l, Math.sin(a) * l);
-        g.lineTo(Math.cos(a + 0.26) * l * 0.45, Math.sin(a + 0.26) * l * 0.45);
-      }
-      g.closePath(); g.fill(); g.restore();
+  var H_LABELS = {
+    GRAZE: '🌿 のんびり草食み中',
+    WALK: '🐾 気ままにお散歩',
+    LAP: '💨 気持ちよく駆け回り中！',
+    NAP: '💤 芝生でうたた寝中',
+    WATCH_FOAL: '💕 子馬をやさしく見守り中',
+    PAW_APPEAL: '🐾 前掻きしてかまってアピール！',
+    SPLASH: '💧 水飲み桶でパシャパシャ遊び！',
+    PEEK_FENCE: '👀 柵の外をじっと覗き見中',
+    SNIFF: '🌱 地面をクンクン嗅いでる',
+    LOOKOUT: '🔭 遠くの景色を見張り中',
+    TREAT: '🥕 おやつへ駆け寄り中！',
+    APPROACH: '💨 呼ばれて歩み寄り中！',
+    HAPPY: '♥ ご機嫌で喜んでる！'
+  };
+
+  var D_LABELS = {
+    CHASE_FOAL: '🐾 子馬と追いかけっこ！',
+    LIE_BY: '💤 馬のそばで伏せ中',
+    BALL: '⚽ ボールを追いかけてる！',
+    SIT: '🐶 おすわり＆首かしげ',
+    APPROACH: '💨 全力で駆け寄り中！',
+    HAPPY: '♥ 尻尾ブンブン大喜び！'
+  };
+
+  var C_LABELS = {
+    HAY_PERCH: '🌾 干し草の上で見張り中',
+    LOAF: '☀ 香箱座りで日向ぼっこ',
+    GROOM: '🐾 ペロペロ毛づくろい中',
+    STRETCH: '🐱 ぐ〜っと猫のびストレッチ',
+    STROLL: '🐈 気ままなお散歩中',
+    BALL_BAT: '⚽ ボールへ猫パンチ！',
+    SIT: '🐱 おすわり＆じっと観察',
+    APPROACH: '🐾 とことこ歩み寄り中',
+    IGNORE: '🐱 マイペース無視（気まぐれ）',
+    HAPPY: '♥ ゴロゴロご機嫌！'
+  };
+
+  function buildPaddockRoster(store) {
+    var st = store.state;
+    var slots = [
+      { role: 'mother', x: -3.5, z: -2.0, fav: 'apple',  badge: '厩舎1号・やさしく見守る甘えん坊', isFoal: false, scale: 1.02 },
+      { role: 'foal',   x: -1.4, z: -0.8, fav: 'sugar',  badge: '牧場の仔馬・やんちゃ好奇心旺盛', isFoal: true,  scale: 0.78 },
+      { role: 'chill',  x:  5.2, z:  2.8, fav: 'grass',  badge: 'マイペースのんびり屋',             isFoal: false, scale: 1.00 },
+      { role: 'cool',   x: -7.0, z:  6.2, fav: 'carrot', badge: 'クールな見張り番',                 isFoal: false, scale: 1.03 }
+    ];
+
+    var defaults = [
+      store.normalizeHorse({ id: 'pd_def_0', name: 'サクラミライ', coat: 'chestnut', pattern: 'sakura',   blaze: 2, socks: [1, 1, 2, 0] }),
+      store.normalizeHorse({ id: 'pd_def_1', name: 'ミライノコ',   coat: 'palomino', pattern: 'pinto',    blaze: 2, socks: [2, 2, 1, 1] }),
+      store.normalizeHorse({ id: 'pd_def_2', name: 'シルバースター', coat: 'gray',   pattern: 'dapple',   blaze: 1, socks: [0, 1, 0, 1] }),
+      store.normalizeHorse({ id: 'pd_def_3', name: 'ミッドナイト', coat: 'dark_bay', pattern: 'kintsugi', blaze: 1, socks: [0, 0, 0, 0] })
+    ];
+
+    var result = [];
+    var h0 = st.stable.horses[0] || defaults[0];
+    result.push({ storeRef: st.stable.horses[0] || null, data: h0, slot: slots[0] });
+
+    var foals = (st.breeding && st.breeding.foals) || [];
+    var latestFoal = foals.length ? foals[foals.length - 1] : null;
+    if (latestFoal && latestFoal.id !== h0.id) {
+      slots[1].badge = '自家生産の仔馬・やんちゃ好奇心旺盛';
+      result.push({ storeRef: latestFoal, data: latestFoal, slot: slots[1] });
     } else {
-      var wg = g.createRadialGradient(32, 32, 2, 32, 32, 24);
-      wg.addColorStop(0, 'rgba(255,255,255,1)'); wg.addColorStop(0.5, 'rgba(224,242,254,0.8)'); wg.addColorStop(1, 'rgba(224,242,254,0)');
-      g.fillStyle = wg; g.beginPath(); g.arc(32, 32, 24, 0, Math.PI * 2); g.fill();
+      result.push({ storeRef: null, data: defaults[1], slot: slots[1] });
     }
-    var tex = new THREE.CanvasTexture(c);
-    tex.userData = { cached: true };
-    particleTexCache[seasonKey] = tex;
-    return tex;
+
+    var secondFoal = foals.length >= 2 ? foals[foals.length - 2] : null;
+    if (secondFoal && secondFoal.id !== h0.id) {
+      slots[2].badge = '自家生産馬・マイペースのんびり屋';
+      result.push({ storeRef: secondFoal, data: secondFoal, slot: slots[2] });
+    } else {
+      result.push({ storeRef: null, data: defaults[2], slot: slots[2] });
+    }
+
+    var h1 = st.stable.horses[1] || defaults[3];
+    if (h1.id !== h0.id) {
+      slots[3].badge = (st.stable.unlockedSecond ? '厩舎2号・' : '') + 'クールな見張り番';
+      result.push({ storeRef: st.stable.horses[1] || null, data: h1, slot: slots[3] });
+    } else {
+      result.push({ storeRef: null, data: defaults[3], slot: slots[3] });
+    }
+
+    for (var i = 0; i < result.length; i++) {
+      var pref = result[i].data.personality && result[i].data.personality.likes && result[i].data.personality.likes.food;
+      if (pref && TREAT_COLORS[pref]) result[i].slot.fav = pref;
+    }
+    return result;
   }
 
-  function buildPondTexture(THREE, seasonKey) {
-    if (pondTexCache[seasonKey]) return pondTexCache[seasonKey];
-    var c = document.createElement('canvas'); c.width = 256; c.height = 256;
-    var g = c.getContext('2d');
-    var grad = g.createLinearGradient(0, 0, 0, 256);
-    if (seasonKey === 'spring') { grad.addColorStop(0, '#7dd3fc'); grad.addColorStop(0.6, '#93c5fd'); grad.addColorStop(1, '#fbcfe8'); }
-    else if (seasonKey === 'summer') { grad.addColorStop(0, '#0284c7'); grad.addColorStop(0.5, '#0ea5e9'); grad.addColorStop(1, '#38bdf8'); }
-    else if (seasonKey === 'autumn') { grad.addColorStop(0, '#4338ca'); grad.addColorStop(0.55, '#c2410c'); grad.addColorStop(1, '#fbbf24'); }
-    else { grad.addColorStop(0, '#64748b'); grad.addColorStop(0.5, '#94a3b8'); grad.addColorStop(1, '#e2e8f0'); }
-    g.fillStyle = grad; g.fillRect(0, 0, 256, 256);
-    g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 2;
-    for (var i = 0; i < 16; i++) {
-      var y = 16 + i * 14;
-      g.beginPath(); g.moveTo(20 + hash01(i * 3.1) * 40, y); g.lineTo(140 + hash01(i * 5.7) * 90, y); g.stroke();
+  function maybeDiscoverFromPaddock(horseData) {
+    if (!horseData || !horseData.personality) return null;
+    var p = horseData.personality;
+    var disc = p.discovered || (p.discovered = { axes: [], likes: [], dislikes: [], tags: [] });
+    var br = global.EquineBreeding;
+    var axesList = (br && br.PERSONALITY_AXES) || ['courage', 'calm', 'curiosity', 'affection', 'spirit', 'docility'];
+    var labels = (br && br.AXIS_LABELS) || {
+      courage: '気の強さ', calm: '落ち着き', curiosity: '好奇心',
+      affection: '人懐っこさ', spirit: '闘争心', docility: '素直さ'
+    };
+    var hiddenAxes = axesList.filter(function (a) { return disc.axes.indexOf(a) === -1; });
+    if (hiddenAxes.length > 0 && Math.random() < 0.45) {
+      var ax = hiddenAxes[Math.floor(Math.random() * hiddenAxes.length)];
+      disc.axes.push(ax);
+      return '性格「' + labels[ax] + ': ' + p.axes[ax] + '」が判明！';
     }
-    var tex = new THREE.CanvasTexture(c);
-    tex.userData = { cached: true };
-    pondTexCache[seasonKey] = tex;
-    return tex;
+    return null;
   }
 
-  function buildSeasonPanorama(THREE, seasonKey) {
-    if (seasonTexCache[seasonKey]) return seasonTexCache[seasonKey];
-    var W = 2048, H = 1024, horizonY = 512;
-    var c = document.createElement('canvas'); c.width = W; c.height = H;
-    var g = c.getContext('2d');
-    function drawWrapped(fn) { fn(0); fn(-W); fn(W); }
-
-    var skyGrad = g.createLinearGradient(0, 0, 0, horizonY + 14);
-    if (seasonKey === 'spring') {
-      skyGrad.addColorStop(0, '#2a6bc0'); skyGrad.addColorStop(0.3, '#5a9ee0'); skyGrad.addColorStop(0.58, '#9bcff5');
-      skyGrad.addColorStop(0.8, '#d2e8fa'); skyGrad.addColorStop(0.92, '#f2dfeb'); skyGrad.addColorStop(1, '#f0e4ee');
-    } else if (seasonKey === 'summer') {
-      skyGrad.addColorStop(0, '#07358c'); skyGrad.addColorStop(0.28, '#1462c6'); skyGrad.addColorStop(0.56, '#3292e8');
-      skyGrad.addColorStop(0.8, '#78c8fa'); skyGrad.addColorStop(1, '#cbe9ff');
-    } else if (seasonKey === 'autumn') {
-      skyGrad.addColorStop(0, '#13183d'); skyGrad.addColorStop(0.24, '#2f3068'); skyGrad.addColorStop(0.46, '#703d66');
-      skyGrad.addColorStop(0.68, '#bd4e4f'); skyGrad.addColorStop(0.84, '#e8733a'); skyGrad.addColorStop(0.94, '#f8b952'); skyGrad.addColorStop(1, '#e8a87c');
+  function pickHorseState(h, horses) {
+    var p = h.personality;
+    var r = Math.random();
+    if (p === 'mother') {
+      var foal = horses[1];
+      if (Math.hypot(foal.x - h.x, foal.z - h.z) > 7.5 && r < 0.55) {
+        h.state = 'WATCH_FOAL'; h.stateTimer = 7.0; return;
+      }
+      if (r < 0.25) { h.state = 'PAW_APPEAL'; h.stateTimer = 5.5; return; }
+    } else if (p === 'foal') {
+      if (r < 0.26) {
+        h.state = 'SPLASH'; h.targetX = TROUGH_POS.x + 1.6; h.targetZ = TROUGH_POS.z + 1.2; h.stateTimer = 7.5; return;
+      }
+      if (r < 0.48) {
+        var fa = Math.random() * 6.28;
+        h.state = 'PEEK_FENCE'; h.targetX = Math.cos(fa) * (PADDOCK_R - 2.6); h.targetZ = Math.sin(fa) * (PADDOCK_R - 2.6); h.stateTimer = 7.0; return;
+      }
+      if (r < 0.72) {
+        h.state = 'LAP'; h.soloAng = Math.atan2(h.z, h.x); h.hopTimer = 1.6; h.stateTimer = 6.5; return;
+      }
+    } else if (p === 'chill') {
+      if (r < 0.40) { h.state = 'GRAZE'; h.stateTimer = 8.0; return; }
+      if (r < 0.72) { h.state = 'NAP'; h.stateTimer = 10.0; return; }
+      if (r < 0.88) { h.state = 'SNIFF'; h.stateTimer = 5.5; return; }
+    } else if (p === 'cool') {
+      if (r < 0.38) { h.state = 'LOOKOUT'; h.stateTimer = 6.5; return; }
+      if (r < 0.65) { h.state = 'LAP'; h.soloAng = Math.atan2(h.z, h.x); h.stateTimer = 7.5; return; }
+    }
+    if (r < 0.55) {
+      var a = Math.random() * 6.28;
+      var d = 3.5 + Math.random() * 13;
+      h.state = 'WALK'; h.targetX = Math.cos(a) * d; h.targetZ = Math.sin(a) * d; h.stateTimer = 7.0;
     } else {
-      skyGrad.addColorStop(0, '#1b386b'); skyGrad.addColorStop(0.3, '#3d70a6'); skyGrad.addColorStop(0.6, '#82b2dc');
-      skyGrad.addColorStop(0.84, '#c6e0f6'); skyGrad.addColorStop(1, '#dceafb');
+      h.state = 'GRAZE'; h.stateTimer = 6.5;
     }
-    g.fillStyle = skyGrad; g.fillRect(0, 0, W, horizonY + 14);
-
-    var gndGrad = g.createLinearGradient(0, horizonY, 0, H);
-    if (seasonKey === 'spring') { gndGrad.addColorStop(0, '#5a9454'); gndGrad.addColorStop(1, '#346632'); }
-    else if (seasonKey === 'summer') { gndGrad.addColorStop(0, '#2a7236'); gndGrad.addColorStop(1, '#184a22'); }
-    else if (seasonKey === 'autumn') { gndGrad.addColorStop(0, '#78552e'); gndGrad.addColorStop(1, '#422e19'); }
-    else { gndGrad.addColorStop(0, '#7a8f96'); gndGrad.addColorStop(1, '#4b5c66'); }
-    g.fillStyle = gndGrad; g.fillRect(0, horizonY, W, H - horizonY);
-
-    if (seasonKey === 'spring') {
-      for (var sc = 0; sc < 32; sc++) {
-        var cx = hash01(sc * 3.1) * W, cy = horizonY - 50 - hash01(sc * 7.3) * 190;
-        var rx = 50 + hash01(sc * 5.7) * 95, ry = 4 + hash01(sc * 9.2) * 7;
-        drawWrapped(function (ox) {
-          var cg = g.createRadialGradient(cx + ox, cy, 1, cx + ox, cy, rx);
-          cg.addColorStop(0, 'rgba(255,254,255,0.58)'); cg.addColorStop(0.6, 'rgba(255,244,250,0.20)'); cg.addColorStop(1, 'rgba(255,244,250,0)');
-          g.fillStyle = cg; g.beginPath(); g.ellipse(cx + ox, cy, rx, ry, -0.02, 0, Math.PI * 2); g.fill();
-        });
-      }
-    } else if (seasonKey === 'summer') {
-      var ccs = [0.18, 0.44, 0.56, 0.80];
-      for (var su = 0; su < ccs.length; su++) {
-        var bx = ccs[su] * W, by = horizonY - 24;
-        drawWrapped(function (ox) {
-          for (var p = 0; p < 18; p++) {
-            var hf = hash01(su * 17 + p * 5);
-            var px = bx + ox + (hash01(su * 13 + p * 3) - 0.5) * 90 * (1.1 - hf * 0.5);
-            var py = by - hf * 110, pr = 12 + hash01(su * 19 + p * 7) * 20;
-            g.fillStyle = 'rgba(110,146,192,0.38)'; g.beginPath(); g.arc(px + 3, py + pr * 0.25, pr * 0.92, 0, Math.PI * 2); g.fill();
-            var pg2 = g.createRadialGradient(px - pr * 0.25, py - pr * 0.3, 2, px, py, pr);
-            pg2.addColorStop(0, 'rgba(255,255,252,0.95)'); pg2.addColorStop(0.65, 'rgba(240,248,255,0.82)'); pg2.addColorStop(1, 'rgba(205,228,248,0)');
-            g.fillStyle = pg2; g.beginPath(); g.arc(px, py, pr, 0, Math.PI * 2); g.fill();
-          }
-        });
-      }
-    } else if (seasonKey === 'autumn') {
-      var auX = W * 0.50, auY = horizonY - 64;
-      var auG = g.createRadialGradient(auX, auY, 6, auX, auY, 170);
-      auG.addColorStop(0, 'rgba(255,252,224,0.94)'); auG.addColorStop(0.25, 'rgba(255,206,108,0.62)');
-      auG.addColorStop(0.6, 'rgba(249,115,22,0.20)'); auG.addColorStop(1, 'rgba(249,115,22,0)');
-      g.fillStyle = auG; g.beginPath(); g.arc(auX, auY, 170, 0, Math.PI * 2); g.fill();
-    } else {
-      for (var stIdx = 0; stIdx < 48; stIdx++) {
-        g.fillStyle = 'rgba(255,255,255,' + (0.25 + hash01(stIdx * 2.9) * 0.50) + ')';
-        g.beginPath(); g.arc(hash01(stIdx * 11.7) * W, hash01(stIdx * 5.3) * (horizonY * 0.36), 1.0 + hash01(stIdx * 8.3) * 0.8, 0, Math.PI * 2); g.fill();
-      }
-    }
-
-    function drawMountainLayer(baseY, amp, f1, f2, phase, fillStyle, sharp, snowCap) {
-      g.beginPath(); g.moveTo(0, horizonY + 8);
-      for (var x = 0; x <= W; x += 3) {
-        var t = (x / W) * Math.PI * 2;
-        var h1 = Math.sin(t * f1 + phase) * 0.52 + Math.sin(t * f2 + phase * 1.7) * 0.30 + Math.sin(t * (f1 + f2) + phase * 0.6) * 0.18;
-        var val = Math.abs(h1); if (sharp) val = Math.pow(val, 1.35);
-        g.lineTo(x, baseY - val * amp);
-      }
-      g.lineTo(W, horizonY + 8); g.closePath(); g.fillStyle = fillStyle; g.fill();
-      if (snowCap) {
-        g.save(); g.clip();
-        var sg = g.createLinearGradient(0, baseY - amp, 0, baseY - amp * 0.14);
-        sg.addColorStop(0, 'rgba(255,255,255,0.96)'); sg.addColorStop(0.45, 'rgba(226,240,255,0.80)'); sg.addColorStop(1, 'rgba(226,240,255,0)');
-        g.fillStyle = sg; g.fillRect(0, baseY - amp - 4, W, amp * 0.92); g.restore();
-      }
-    }
-
-    if (seasonKey === 'spring') {
-      drawMountainLayer(horizonY - 6, 46, 4, 9, 0.6, 'rgba(136,156,208,0.56)', false, false);
-      var fujiX = W * 0.50, fujiY = horizonY - 3;
-      g.beginPath(); g.moveTo(fujiX - 130, fujiY + 6); g.quadraticCurveTo(fujiX - 46, fujiY - 24, fujiX - 14, fujiY - 84);
-      g.lineTo(fujiX + 14, fujiY - 84); g.quadraticCurveTo(fujiX + 46, fujiY - 24, fujiX + 130, fujiY + 6); g.closePath();
-      var fg = g.createLinearGradient(fujiX - 80, fujiY - 84, fujiX + 80, fujiY + 6);
-      fg.addColorStop(0, '#5a78b8'); fg.addColorStop(0.55, '#8aa4d4'); fg.addColorStop(1, '#d2d8ee');
-      g.fillStyle = fg; g.fill();
-      g.beginPath(); g.moveTo(fujiX - 14, fujiY - 84); g.lineTo(fujiX + 14, fujiY - 84); g.lineTo(fujiX + 38, fujiY - 48);
-      g.lineTo(fujiX + 22, fujiY - 56); g.lineTo(fujiX + 10, fujiY - 44); g.lineTo(fujiX, fujiY - 54);
-      g.lineTo(fujiX - 12, fujiY - 42); g.lineTo(fujiX - 24, fujiY - 55); g.lineTo(fujiX - 38, fujiY - 48); g.closePath();
-      g.fillStyle = '#f8fbff'; g.fill();
-      drawMountainLayer(horizonY + 1, 22, 6, 13, 2.2, '#6c9c72', false, false);
-      var skCols = ['#ffdbe8', '#ffc2d9', '#f9a8d4', '#fff2f7', '#f5d0fe'];
-      for (var sk = 0; sk < 1600; sk++) {
-        g.fillStyle = skCols[sk % skCols.length];
-        g.beginPath(); g.arc(hash01(sk * 1.73) * W, horizonY - 1.5 - hash01(sk * 2.91) * 11, 1.2 + hash01(sk * 4.17) * 1.5, 0, Math.PI * 2); g.fill();
-      }
-    } else if (seasonKey === 'summer') {
-      drawMountainLayer(horizonY - 6, 60, 4, 9, 1.1, '#3b7588', false, false);
-      drawMountainLayer(horizonY + 1, 38, 6, 13, 2.7, '#246b48', false, false);
-      drawMountainLayer(horizonY + 3, 20, 10, 19, 0.9, '#17442d', false, false);
-    } else if (seasonKey === 'autumn') {
-      drawMountainLayer(horizonY - 6, 56, 4, 8, 0.9, '#4c3c60', false, false);
-      var autG = g.createLinearGradient(0, horizonY - 44, 0, horizonY + 6);
-      autG.addColorStop(0, '#991b1b'); autG.addColorStop(0.45, '#dc2626'); autG.addColorStop(0.78, '#d97706'); autG.addColorStop(1, '#6b2e0e');
-      drawMountainLayer(horizonY + 1, 38, 6, 12, 2.4, autG, false, false);
-    } else {
-      drawMountainLayer(horizonY - 5, 80, 5, 11, 0.4, '#5a789c', true, true);
-      drawMountainLayer(horizonY + 1, 48, 7, 15, 2.1, '#445c78', true, true);
-    }
-
-    var tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.userData = { cached: true };
-    seasonTexCache[seasonKey] = tex;
-    return tex;
   }
 
   function ensureStyles() {
-    if (document.getElementById('style-race-plugin')) return;
+    if (document.getElementById('style-paddock-plugin')) return;
     var css = [
-      '.rc-root{position:relative;width:100%;height:100%;color:#f8fafc;}',
-      '.rc-glass{background:rgba(15,23,42,0.78);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,0.16);box-shadow:0 4px 14px rgba(0,0,0,0.35);}',
-      '.rc-top{position:absolute;top:max(6px,env(safe-area-inset-top));left:6px;right:6px;display:flex;flex-direction:column;gap:5px;pointer-events:none;}',
-      '.rc-trow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;width:100%;}',
-      '.rc-cluster{display:flex;flex-wrap:wrap;align-items:center;gap:5px;pointer-events:auto;}',
-      '.rc-pbtn{border:1px solid rgba(255,255,255,0.18);background:rgba(15,23,42,0.84);color:#f8fafc;border-radius:999px;padding:5px 9px;font-size:11px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:3px;white-space:nowrap;}',
-      '.rc-pbtn.active{background:#0284c7;border-color:#38bdf8;color:#fff;}',
-      '.rc-spd{display:inline-flex;border-radius:999px;padding:2px;gap:1px;}',
-      '.rc-schip{border:none;background:transparent;color:#cbd5e1;border-radius:999px;padding:3px 7px;font-size:10.5px;font-weight:800;cursor:pointer;}',
-      '.rc-schip.active{background:#0ea5e9;color:#fff;}',
-      '.rc-hudrow{display:flex;flex-wrap:wrap;align-items:center;gap:5px;pointer-events:none;}',
-      '.rc-hud{padding:4px 10px;border-radius:9px;pointer-events:auto;font-size:10.5px;font-weight:800;font-family:monospace;display:inline-flex;flex-wrap:wrap;align-items:center;gap:7px;color:#e2e8f0;}',
-      '.rc-acc{color:#fde047;}',
-      '.rc-jtag{background:rgba(14,165,233,0.28);border:1px solid rgba(56,189,248,0.55);color:#7dd3fc;padding:1px 6px;border-radius:999px;font-family:sans-serif;font-size:10px;font-weight:800;}',
-      '.rc-jtag.hot{background:rgba(239,68,68,0.35);border-color:rgba(248,113,113,0.75);color:#fde047;}',
-      '.rc-rbadge{padding:3px 9px;border-radius:999px;background:linear-gradient(135deg,#d4b483,#b45309);color:#0b0e14;font-size:10.5px;font-weight:900;pointer-events:auto;}',
-      '.rc-gbadge{display:none;pointer-events:auto;width:fit-content;padding:4px 10px;border-radius:8px;background:linear-gradient(135deg,rgba(14,165,233,0.92),rgba(37,99,235,0.92));border:1px solid rgba(255,255,255,0.45);font-size:10.5px;font-weight:900;color:#fff;}',
-      '.rc-gbadge.show{display:inline-block;}',
-      '.rc-board{position:absolute;right:8px;bottom:56px;width:min(86vw,264px);background:linear-gradient(180deg,#111827 0%,#090d16 100%);border:2px solid #334155;border-radius:10px;padding:7px;box-shadow:0 10px 24px rgba(0,0,0,0.72);opacity:0;transform:translateY(14px) scale(0.96);pointer-events:none;transition:all 0.22s ease;}',
-      '.rc-board.show{opacity:1;transform:translateY(0) scale(1);pointer-events:auto;}',
-      '.rc-bhead{display:flex;justify-content:space-between;align-items:center;padding-bottom:4px;margin-bottom:4px;border-bottom:1px solid #1e293b;}',
-      '.rc-lamps{display:flex;gap:4px;}',
-      '.rc-lamp{font-size:10px;font-weight:900;padding:2px 6px;border-radius:4px;background:#1e293b;color:#475569;border:1px solid #334155;}',
-      '.rc-lamp.lit-red{background:#dc2626;color:#fff;border-color:#f87171;box-shadow:0 0 10px rgba(239,68,68,0.9);}',
-      '.rc-lamp.lit-orange{background:#ea580c;color:#fff;border-color:#fdba74;box-shadow:0 0 10px rgba(249,115,22,0.9);animation:rcPulse 0.55s ease-in-out infinite;}',
-      '@keyframes rcPulse{0%,100%{opacity:1;}50%{opacity:0.35;}}',
-      '.rc-btitle{font-size:10px;font-weight:800;color:#94a3b8;font-family:monospace;}',
-      '.rc-brows{display:flex;flex-direction:column;gap:3px;}',
-      '.rc-brow{display:grid;grid-template-columns:24px 26px 1fr auto;align-items:center;gap:5px;background:#020617;border:1px solid #1e293b;border-radius:4px;padding:3px 5px;font-family:monospace;font-size:11px;font-weight:900;}',
-      '.rc-brow.hero{border-color:rgba(250,204,21,0.65);background:rgba(30,41,59,0.85);}',
-      '.rc-brank{color:#94a3b8;font-size:10px;}',
-      '.rc-bnum{display:inline-block;text-align:center;border-radius:3px;font-size:10.5px;padding:1px 0;font-weight:900;}',
-      '.rc-bname{color:#e2e8f0;font-size:10px;font-family:sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
-      '.rc-bgap{color:#fb923c;text-align:right;font-size:10.5px;white-space:nowrap;}',
-      '.rc-bgap.photo-blink{color:#f97316;animation:rcPulse 0.55s ease-in-out infinite;}',
-      '.rc-bgap.close-lit{color:#fde047;background:rgba(220,38,38,0.92);padding:1px 5px;border-radius:4px;border:1px solid #f87171;}',
-      '.rc-bsub{margin-top:4px;font-size:10px;font-weight:700;color:#cbd5e1;text-align:center;font-family:monospace;}',
-      '.rc-bbtns{display:flex;gap:5px;margin-top:5px;}',
-      '.rc-bbtn{flex:1;border:none;border-radius:7px;padding:6px 5px;font-size:10.5px;font-weight:900;color:#fff;cursor:pointer;}',
-      '.rc-bbtn.replay{background:linear-gradient(135deg,#0284c7,#1d4ed8);}',
-      '.rc-bbtn.spurt{background:linear-gradient(135deg,#f97316,#dc2626);}',
-      '.rc-bbtn.gold{background:linear-gradient(135deg,#d4b483,#b45309);color:#0b0e14;}',
-      '.rc-quick{position:absolute;right:10px;bottom:56px;border:1.5px solid rgba(250,204,21,0.8);background:linear-gradient(135deg,#f97316,#dc2626);color:#fff;border-radius:999px;padding:7px 12px;font-size:11px;font-weight:900;cursor:pointer;box-shadow:0 4px 14px rgba(220,38,38,0.45);}',
-      '.rc-bbar{position:absolute;left:50%;transform:translateX(-50%);bottom:8px;display:flex;gap:2px;padding:3px;border-radius:999px;max-width:calc(100vw - 12px);overflow-x:auto;scrollbar-width:none;}',
-      '.rc-bbar::-webkit-scrollbar{display:none;}',
-      '.rc-mbtn{border:none;background:transparent;color:#cbd5e1;border-radius:999px;padding:6px 8px;font-size:10.5px;font-weight:800;cursor:pointer;white-space:nowrap;flex-shrink:0;}',
-      '.rc-mbtn.active{background:linear-gradient(135deg,#0ea5e9,#2563eb);color:#fff;}',
-      '.rc-panel{position:absolute;top:calc(max(6px,env(safe-area-inset-top)) + 72px);right:8px;width:min(90vw,290px);border-radius:14px;padding:12px;display:none;max-height:60vh;overflow-y:auto;}',
-      '.rc-panel.open{display:block;}',
-      '.rc-phead{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;font-weight:900;color:#fde047;margin-bottom:9px;}',
-      '.rc-cx{border:none;background:rgba(255,255,255,0.15);color:#fff;width:24px;height:24px;border-radius:50%;font-size:14px;font-weight:800;cursor:pointer;}',
-      '.rc-srow{margin-bottom:9px;}',
-      '.rc-slbl{display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin-bottom:3px;}',
-      '.rc-srow input[type="range"]{width:100%;accent-color:#38bdf8;}',
-      '.rc-diag{padding:6px 8px;border-radius:8px;margin-bottom:9px;background:rgba(56,189,248,0.14);border:1px solid rgba(56,189,248,0.35);font-size:10.5px;font-weight:700;color:#bae6fd;}',
-      '.rc-mtitle{font-size:11px;font-weight:800;color:#cbd5e1;margin:7px 0 5px;}',
-      '.rc-mrow{display:flex;flex-wrap:wrap;gap:5px;}',
-      '.rc-mchip{border:1.5px solid rgba(255,255,255,0.25);background:rgba(30,41,59,0.9);color:#f8fafc;border-radius:999px;padding:4px 8px;font-size:10px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:4px;}',
-      '.rc-mchip.active{border-color:#fde047;background:rgba(2,132,199,0.6);}',
-      '.rc-mdot{width:8px;height:8px;border-radius:50%;display:inline-block;border:1px solid #fff;}'
+      '.pd-root{position:relative;width:100%;height:100%;color:#f8fafc;}',
+      '.pd-glass{background:rgba(15,23,42,0.74);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,0.16);box-shadow:0 4px 14px rgba(0,0,0,0.32);}',
+      '.pd-top{position:absolute;top:max(8px,env(safe-area-inset-top));left:8px;right:8px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;pointer-events:none;}',
+      '.pd-tgrp{display:flex;flex-wrap:wrap;align-items:center;gap:5px;pointer-events:auto;}',
+      '.pd-brand{padding:5px 10px;border-radius:999px;font-size:11.5px;font-weight:900;color:#fde68a;white-space:nowrap;}',
+      '.pd-pbtn{border:1px solid rgba(255,255,255,0.20);background:rgba(15,23,42,0.82);color:#f8fafc;border-radius:999px;padding:5px 10px;font-size:11px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:3px;white-space:nowrap;}',
+      '.pd-pbtn.active{background:#0284c7;border-color:#38bdf8;color:#fff;}',
+      '.pd-sc{position:absolute;top:calc(max(8px,env(safe-area-inset-top)) + 44px);left:8px;width:min(84vw,264px);border-radius:14px;padding:9px 11px;opacity:0;transform:translateY(-8px);pointer-events:none;transition:all 0.2s ease;}',
+      '.pd-sc.show{opacity:1;transform:translateY(0);pointer-events:auto;}',
+      '.pd-sc-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:3px;}',
+      '.pd-sc-name{font-size:13px;font-weight:900;color:#fef08a;}',
+      '.pd-sc-close{border:none;background:rgba(255,255,255,0.16);color:#fff;width:20px;height:20px;border-radius:50%;font-size:12px;font-weight:900;cursor:pointer;}',
+      '.pd-sc-badge{font-size:10px;font-weight:700;color:#bae6fd;margin-bottom:4px;}',
+      '.pd-sc-act{font-size:11px;font-weight:800;color:#f8fafc;margin-bottom:6px;}',
+      '.pd-brow{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:800;margin-top:3px;}',
+      '.pd-blbl{width:46px;color:#cbd5e1;}',
+      '.pd-bbg{flex:1;height:7px;border-radius:999px;background:rgba(255,255,255,0.14);overflow:hidden;}',
+      '.pd-bfill{height:100%;border-radius:999px;transition:width 0.2s ease;}',
+      '.pd-bbond{background:linear-gradient(90deg,#f472b6,#fb7185);}',
+      '.pd-bgloss{background:linear-gradient(90deg,#38bdf8,#fde047);}',
+      '.pd-treats{position:absolute;bottom:58px;left:50%;transform:translateX(-50%);display:none;gap:5px;padding:5px 8px;border-radius:999px;}',
+      '.pd-treats.show{display:flex;}',
+      '.pd-tchip{border:1px solid rgba(255,255,255,0.22);background:rgba(30,41,59,0.90);color:#f8fafc;border-radius:999px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;}',
+      '.pd-tchip.active{background:#ea580c;border-color:#fdba74;color:#fff;}',
+      '.pd-dock{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:5px 6px;border-radius:999px;max-width:calc(100vw - 14px);overflow-x:auto;scrollbar-width:none;}',
+      '.pd-dock::-webkit-scrollbar{display:none;}',
+      '.pd-dbtn{border:none;background:transparent;color:#e2e8f0;border-radius:999px;padding:7px 10px;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;flex-shrink:0;}',
+      '.pd-dbtn.tool-pet{background:linear-gradient(135deg,#ec4899,#db2777);color:#fff;}',
+      '.pd-dbtn.tool-brush{background:linear-gradient(135deg,#0ea5e9,#2563eb);color:#fff;}',
+      '.pd-dbtn.tool-treat{background:linear-gradient(135deg,#f97316,#ea580c);color:#fff;}',
+      '.pd-dbtn.ball-on{background:linear-gradient(135deg,#10b981,#059669);color:#fff;}',
+      '.pd-sep{width:1px;height:18px;background:rgba(255,255,255,0.22);flex-shrink:0;margin:0 2px;}',
+      '.pd-pbar{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);display:none;gap:8px;}',
+      '.pd-root.photo-mode .pd-normal{display:none!important;}',
+      '.pd-root.photo-mode .pd-pbar{display:flex;}'
     ].join('\n');
     var st = document.createElement('style');
-    st.id = 'style-race-plugin';
+    st.id = 'style-paddock-plugin';
     st.textContent = css;
     document.head.appendChild(st);
   }
 
-  var trackSampleResult = { x: 0, z: 0, tx: 1, tz: 0, nx: 0, nz: 1, yaw: Math.PI * 0.5, curv: 0 };
-  function sampleTrack(s, lane, outPos) {
-    var ds = ((s % LAP_LEN) + LAP_LEN) % LAP_LEN;
-    var x = 0, z = 0, tx = 1, tz = 0, nx = 0, nz = 1, yaw = Math.PI * 0.5, curv = 0;
-    var R = TRACK.radius + lane;
-    if (ds < TRACK.straight) {
-      x = -TRACK.halfS + ds; z = R; tx = 1; tz = 0; nx = 0; nz = 1; yaw = Math.PI * 0.5; curv = 0;
-    } else if (ds < TRACK.straight + TURN_LEN) {
-      var a1 = ((ds - TRACK.straight) / TURN_LEN) * Math.PI;
-      x = TRACK.halfS + Math.sin(a1) * R; z = Math.cos(a1) * R;
-      tx = Math.cos(a1); tz = -Math.sin(a1); nx = Math.sin(a1); nz = Math.cos(a1);
-      yaw = Math.atan2(tx, tz); curv = 1;
-    } else if (ds < TRACK.straight * 2 + TURN_LEN) {
-      var d2 = ds - (TRACK.straight + TURN_LEN);
-      x = TRACK.halfS - d2; z = -R; tx = -1; tz = 0; nx = 0; nz = -1; yaw = -Math.PI * 0.5; curv = 0;
-    } else {
-      var th = ((ds - (TRACK.straight * 2 + TURN_LEN)) / TURN_LEN) * Math.PI;
-      x = -TRACK.halfS - Math.sin(th) * R; z = -Math.cos(th) * R;
-      tx = -Math.cos(th); tz = Math.sin(th); nx = -Math.sin(th); nz = -Math.cos(th);
-      yaw = Math.atan2(tx, tz); curv = 1;
-    }
-    if (outPos) outPos.set(x, 0, z);
-    trackSampleResult.x = x; trackSampleResult.z = z;
-    trackSampleResult.tx = tx; trackSampleResult.tz = tz;
-    trackSampleResult.nx = nx; trackSampleResult.nz = nz;
-    trackSampleResult.yaw = yaw; trackSampleResult.curv = curv;
-    return trackSampleResult;
-  }
-
-  function calcDrivePush(phase) {
-    var u = ((phase % 1.0) + 1.0) % 1.0;
-    if (u < 0.24) return lerp(0.0, -0.35, smoothstep(0.0, 0.24, u));
-    if (u < 0.54) { var t = (u - 0.24) / 0.30; return lerp(-0.35, 1.0, 1.0 - Math.pow(1.0 - t, 2.4)); }
-    if (u < 0.68) return lerp(1.0, 0.88, (u - 0.54) / 0.14);
-    return lerp(0.88, 0.0, smoothstep(0.68, 1.0, u));
-  }
-
-  function formatMargin(dtSec) {
-    var len = dtSec * 7.2;
-    if (len < 0.08) return { text: 'ハナ', close: true };
-    if (len < 0.18) return { text: 'アタマ', close: true };
-    if (len < 0.34) return { text: 'クビ', close: true };
-    if (len < 0.65) return { text: '1/2', close: false };
-    if (len < 0.88) return { text: '3/4', close: false };
-    if (len < 1.25) return { text: '1', close: false };
-    if (len < 1.75) return { text: '1 1/2', close: false };
-    if (len < 2.35) return { text: '2', close: false };
-    if (len < 3.2) return { text: '2 1/2', close: false };
-    return { text: Math.round(len) + '馬身', close: false };
-  }
-
-  function renderBoardRowsDOM(rows, isPhoto) {
-    var el = document.getElementById('rc-brows');
-    if (!el) return;
-    var h = '';
-    for (var i = 0; i < rows.length; i++) {
-      var r = rows[i];
-      var gTxt = (i === 0) ? '1着' : (isPhoto && i === 1 ? '写真判定中' : r.gap);
-      var gCls = (i === 1 && isPhoto) ? 'rc-bgap photo-blink' : (r.isClose && i === 1 ? 'rc-bgap close-lit' : 'rc-bgap');
-      h += '<div class="rc-brow' + (r.hero ? ' hero' : '') + '"><span class="rc-brank">' + (i + 1) + '着</span><span class="rc-bnum" style="background:' + r.numBg + ';color:' + r.numFg + '">' + r.num + '</span><span class="rc-bname">' + r.name + '</span><span class="' + gCls + '">' + gTxt + '</span></div>';
-    }
-    el.innerHTML = h;
+  var fxTexCache = {};
+  function getFxTex(THREE, type) {
+    if (fxTexCache[type]) return fxTexCache[type];
+    var c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    var g = c.getContext('2d');
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (type === 'heart') { g.font = 'bold 44px sans-serif'; g.fillStyle = '#fb7185'; g.fillText('♥', 32, 34); }
+    else if (type === 'gold') { g.font = 'bold 46px sans-serif'; g.fillStyle = '#fde047'; g.fillText('♥', 32, 34); }
+    else if (type === 'sparkle') { g.font = 'bold 42px sans-serif'; g.fillStyle = '#fef08a'; g.fillText('✦', 32, 34); }
+    else if (type === 'zzz') { g.font = 'bold 34px sans-serif'; g.fillStyle = '#bae6fd'; g.fillText('Zzz', 32, 34); }
+    else if (type === 'water') { g.fillStyle = 'rgba(125,211,252,0.85)'; g.beginPath(); g.arc(32, 32, 16, 0, 6.28); g.fill(); }
+    else { g.fillStyle = 'rgba(255,255,255,0.55)'; g.beginPath(); g.arc(32, 32, 22, 0, 6.28); g.fill(); }
+    var tex = new THREE.CanvasTexture(c);
+    tex.userData = { cached: true };
+    fxTexCache[type] = tex;
+    return tex;
   }
 
   var rt = null;
 
-  var RacePlugin = {
-    id: 'race',
-    name: '競馬場',
-    icon: '🏁',
+  var PaddockPlugin = {
+    id: 'paddock',
+    name: '牧場',
+    icon: '🌿',
     theme: 'dark',
-    defaultFov: 42,
-    cameraFar: 1200,
+    defaultFov: 45,
+    cameraFar: 320,
     useShadows: false,
 
     mount: function (ctx) {
       ensureStyles();
       var THREE = ctx.THREE;
-      var Coats = global.EquineCoats;
       var Factory = global.EquineHorseFactory;
-      var JockeySys = global.EquineJockeySystem;
-      var store = ctx.store;
-      var meta = store.state.meta;
-      var heroData = store.getActiveStableHorse();
-      if (!heroData.tack) heroData.tack = { menko: 'off', blinker: false, shadowRoll: false, bandages: false };
-      if (typeof heroData.foreMuscle !== 'number') heroData.foreMuscle = 1.0;
-      if (typeof heroData.hindMuscle !== 'number') heroData.hindMuscle = 1.0;
-
-      var officialCtx = null;
-      if (ctx.params && ctx.params.official && ctx.params.race) {
-        officialCtx = { race: ctx.params.race, strategy: ctx.params.strategy || '差し', settled: false };
-      } else if (store.state.pendingRace && store.state.pendingRace.race) {
-        officialCtx = { race: store.state.pendingRace.race, strategy: store.state.pendingRace.strategy || '差し', settled: false };
-      }
+      var Mascots = global.EquineMascots;
+      var meta = ctx.store.state.meta;
 
       var seasonIdx = meta.seasonIdx || 0;
+      var timeIdx = (meta.timeIdx !== undefined) ? meta.timeIdx : 1;
 
-      ctx.scene.background = new THREE.Color(0xf0e4ee);
-      ctx.scene.fog = new THREE.FogExp2(0xf0e4ee, 0.0010);
+      ctx.scene.background = new THREE.Color(0xbce0fd);
+      ctx.scene.fog = new THREE.FogExp2(0xbce0fd, 0.0075);
 
-      var hemiLight = new THREE.HemisphereLight(0xfff5f9, 0x3f6212, 0.96);
+      var hemiLight = new THREE.HemisphereLight(0xfff7ed, 0x3f6212, 0.95);
       ctx.scene.add(hemiLight);
-      var sunLight = new THREE.DirectionalLight(0xfff6e5, 1.24);
-      sunLight.position.set(-28, 52, -48);
+      var sunLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
+      sunLight.position.set(22, 34, 18);
       ctx.scene.add(sunLight);
+      var lanternLight = new THREE.PointLight(0xffb347, 0, 24);
+      lanternLight.position.set(0, 3.8, -19.2);
+      ctx.scene.add(lanternLight);
 
-      var skyDomeMat = new THREE.MeshBasicMaterial({
-        map: buildSeasonPanorama(THREE, SEASONS[seasonIdx].key),
-        side: THREE.BackSide, depthWrite: false, fog: false
-      });
-      var skyDome = new THREE.Mesh(new THREE.SphereGeometry(520, 40, 24), skyDomeMat);
-      skyDome.rotation.y = Math.PI / 2; skyDome.renderOrder = -10;
-      ctx.scene.add(skyDome);
+      var skyCanvas = document.createElement('canvas');
+      skyCanvas.width = 256; skyCanvas.height = 256;
+      var skyCtx = skyCanvas.getContext('2d');
+      var skyTex = new THREE.CanvasTexture(skyCanvas);
+      ctx.scene.add(new THREE.Mesh(
+        new THREE.SphereGeometry(170, 24, 16),
+        new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false })
+      ));
 
-      var P_COUNT = 160;
-      var pPositions = new Float32Array(P_COUNT * 3);
-      var pSeeds = new Float32Array(P_COUNT);
-      for (var pi = 0; pi < P_COUNT; pi++) {
-        pPositions[pi * 3] = (Math.random() - 0.5) * 60;
-        pPositions[pi * 3 + 1] = Math.random() * 14 + 0.5;
-        pPositions[pi * 3 + 2] = (Math.random() - 0.5) * 60;
-        pSeeds[pi] = Math.random() * Math.PI * 2;
+      function redrawSky() {
+        var tm = TIMES[timeIdx];
+        var g = skyCtx.createLinearGradient(0, 0, 0, 256);
+        g.addColorStop(0.0, tm.skyTop);
+        g.addColorStop(0.55, tm.skyBot);
+        g.addColorStop(1.0, tm.skyBot);
+        skyCtx.fillStyle = g;
+        skyCtx.fillRect(0, 0, 256, 256);
+        if (tm.night) {
+          skyCtx.fillStyle = '#ffffff';
+          for (var i = 0; i < 90; i++) {
+            skyCtx.globalAlpha = 0.4 + (i % 5) * 0.14;
+            skyCtx.fillRect((i * 73) % 256, (i * 37) % 120, 1.5, 1.5);
+          }
+          skyCtx.globalAlpha = 1.0;
+        }
+        skyTex.needsUpdate = true;
       }
-      var pGeo = new THREE.BufferGeometry();
-      pGeo.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
-      var pMat = new THREE.PointsMaterial({
-        map: buildParticleTexture(THREE, SEASONS[seasonIdx].key),
-        color: 0xffffff, size: 0.34, transparent: true, opacity: 0.88, alphaTest: 0.04, depthWrite: false
-      });
-      var seasonParticles = new THREE.Points(pGeo, pMat);
-      seasonParticles.frustumCulled = false;
-      ctx.scene.add(seasonParticles);
 
-      var tc = document.createElement('canvas'); tc.width = 256; tc.height = 256;
-      var tg = tc.getContext('2d');
-      for (var ti = 0; ti < 8; ti++) { tg.fillStyle = (ti % 2 === 0) ? '#2f8a3c' : '#389e46'; tg.fillRect(ti * 32, 0, 32, 256); }
-      tg.fillStyle = 'rgba(255,255,255,0.04)';
-      for (var tn = 0; tn < 500; tn++) tg.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-      var turfTex = new THREE.CanvasTexture(tc);
-      turfTex.wrapS = THREE.RepeatWrapping; turfTex.wrapT = THREE.RepeatWrapping; turfTex.repeat.set(58, 58);
-
-      var groundMat = new THREE.MeshLambertMaterial({ map: turfTex, color: 0xf6fff4 });
-      var groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(760, 760), groundMat);
-      groundMesh.rotation.x = -Math.PI / 2; groundMesh.position.y = -0.02;
+      var groundGeo = new THREE.PlaneGeometry(180, 180, 36, 36);
+      groundGeo.rotateX(-Math.PI / 2);
+      var gPos = groundGeo.attributes.position;
+      for (var gi = 0; gi < gPos.count; gi++) {
+        gPos.setY(gi, getTerrainY(gPos.getX(gi), gPos.getZ(gi)));
+      }
+      groundGeo.computeVertexNormals();
+      var groundMat = new THREE.MeshLambertMaterial({ color: 0x6cb852 });
+      var groundMesh = new THREE.Mesh(groundGeo, groundMat);
       ctx.scene.add(groundMesh);
 
-      function buildOvalRing(innerR, outerR, yPos, mat) {
-        var segs = 220, verts = [], indices = [], pIn = new THREE.Vector3(), pOut = new THREE.Vector3();
-        for (var i = 0; i <= segs; i++) {
-          var s = (i / segs) * LAP_LEN;
-          sampleTrack(s, innerR - TRACK.radius, pIn);
-          sampleTrack(s, outerR - TRACK.radius, pOut);
-          verts.push(pIn.x, yPos, pIn.z, pOut.x, yPos, pOut.z);
-          if (i < segs) { var b = i * 2; indices.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); }
-        }
-        var geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-        geo.setIndex(indices); geo.computeVertexNormals();
-        return new THREE.Mesh(geo, mat);
+      var mtnMat = new THREE.MeshLambertMaterial({ color: 0x7a96c2 });
+      for (var mi = 0; mi < 12; mi++) {
+        var ma = (mi / 12) * Math.PI * 2;
+        var mr = 82 + (mi % 3) * 10;
+        var mh = 18 + (mi % 4) * 7;
+        var mCone = new THREE.Mesh(new THREE.ConeGeometry(22 + (mi % 3) * 6, mh, 7), mtnMat);
+        mCone.position.set(Math.cos(ma) * mr, mh * 0.42, Math.sin(ma) * mr);
+        ctx.scene.add(mCone);
       }
 
-      var HALF_W = TRACK.turfWidth * 0.5, INNER_R = TRACK.radius - HALF_W, OUTER_R = TRACK.radius + HALF_W;
-      ctx.scene.add(buildOvalRing(28.5, 38.2, 0.01, new THREE.MeshLambertMaterial({ color: 0xc8a97e })));
-      ctx.scene.add(buildOvalRing(INNER_R - 0.12, INNER_R + 0.18, 0.025, new THREE.MeshBasicMaterial({ color: 0xffffff })));
+      var fenceMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+      var FENCE_N = 32;
+      var postGeo = new THREE.BoxGeometry(0.16, 1.35, 0.16);
+      var railLen = (2 * Math.PI * PADDOCK_R) / FENCE_N + 0.15;
+      var railGeo = new THREE.BoxGeometry(0.08, 0.12, railLen);
+      for (var fi = 0; fi < FENCE_N; fi++) {
+        var a0 = (fi / FENCE_N) * Math.PI * 2;
+        var a1 = ((fi + 1) / FENCE_N) * Math.PI * 2;
+        var px = Math.cos(a0) * PADDOCK_R;
+        var pz = Math.sin(a0) * PADDOCK_R;
+        var py = getTerrainY(px, pz);
+        var post = new THREE.Mesh(postGeo, fenceMat);
+        post.position.set(px, py + 0.65, pz);
+        ctx.scene.add(post);
 
-      var railMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
-      var RAIL_SEGS = 220, dummyObj = new THREE.Object3D(), pA = new THREE.Vector3(), pB = new THREE.Vector3();
-      var mainRailInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 0.18, 1.0), railMat, RAIL_SEGS * 2);
-      var subRailInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.10, 0.10, 1.0), railMat, RAIL_SEGS * 2);
-      var rIdx = 0, railLanes = [-HALF_W, HALF_W];
-      for (var rl = 0; rl < 2; rl++) {
-        for (var i = 0; i < RAIL_SEGS; i++) {
-          sampleTrack((i / RAIL_SEGS) * LAP_LEN, railLanes[rl], pA);
-          sampleTrack(((i + 1) / RAIL_SEGS) * LAP_LEN, railLanes[rl], pB);
-          var segLen = pA.distanceTo(pB) + 0.06, yawSeg = Math.atan2(pB.x - pA.x, pB.z - pA.z);
-          dummyObj.position.set((pA.x + pB.x) * 0.5, 1.05, (pA.z + pB.z) * 0.5);
-          dummyObj.rotation.set(0, yawSeg, 0); dummyObj.scale.set(1, 1, segLen); dummyObj.updateMatrix();
-          mainRailInst.setMatrixAt(rIdx, dummyObj.matrix);
-          dummyObj.position.y = 0.55; dummyObj.updateMatrix();
-          subRailInst.setMatrixAt(rIdx, dummyObj.matrix);
-          rIdx++;
-        }
-      }
-      mainRailInst.instanceMatrix.needsUpdate = true; subRailInst.instanceMatrix.needsUpdate = true;
-      ctx.scene.add(mainRailInst, subRailInst);
-
-      var POST_N = Math.floor(LAP_LEN / 3.5);
-      var postInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.065, 0.075, 1.12, 6), railMat, POST_N * 2);
-      var pIdx = 0;
-      for (var pl = 0; pl < 2; pl++) {
-        for (var pi2 = 0; pi2 < POST_N; pi2++) {
-          sampleTrack((pi2 / POST_N) * LAP_LEN, railLanes[pl], pA);
-          dummyObj.position.set(pA.x, 0.56, pA.z); dummyObj.rotation.set(0, 0, 0); dummyObj.scale.set(1, 1, 1); dummyObj.updateMatrix();
-          postInst.setMatrixAt(pIdx++, dummyObj.matrix);
-        }
-      }
-      postInst.instanceMatrix.needsUpdate = true; ctx.scene.add(postInst);
-
-      var pondMat = new THREE.MeshLambertMaterial({ map: buildPondTexture(THREE, SEASONS[seasonIdx].key) });
-      var pondMesh = new THREE.Mesh(new THREE.CircleGeometry(20, 32), pondMat);
-      pondMesh.rotation.x = -Math.PI / 2; pondMesh.position.set(-22, 0.03, 0); ctx.scene.add(pondMesh);
-
-      var board3DCanvas = document.createElement('canvas'); board3DCanvas.width = 512; board3DCanvas.height = 256;
-      var board3DCtx = board3DCanvas.getContext('2d');
-      var board3DTex = new THREE.CanvasTexture(board3DCanvas);
-      function draw3DBoard(statusText, rows, confirmed, photoBlink) {
-        var g = board3DCtx;
-        g.fillStyle = '#090d16'; g.fillRect(0, 0, 512, 256);
-        g.strokeStyle = '#334155'; g.lineWidth = 6; g.strokeRect(3, 3, 506, 250);
-        g.fillStyle = '#111827'; g.fillRect(8, 8, 496, 44);
-        g.fillStyle = confirmed ? '#dc2626' : '#1e293b'; g.fillRect(18, 15, 72, 30);
-        g.fillStyle = confirmed ? '#ffffff' : '#64748b'; g.font = 'bold 18px sans-serif'; g.textAlign = 'center'; g.fillText('確定', 54, 36);
-        g.fillStyle = photoBlink ? '#ea580c' : '#1e293b'; g.fillRect(98, 15, 72, 30);
-        g.fillStyle = photoBlink ? '#ffffff' : '#64748b'; g.fillText('写真', 134, 36);
-        g.fillStyle = '#fde047'; g.textAlign = 'right'; g.font = 'bold 18px monospace';
-        g.fillText(statusText || 'G1 着順掲示板', 492, 36);
-        if (rows && rows.length) {
-          for (var i = 0; i < Math.min(5, rows.length); i++) {
-            var r = rows[i], y = 66 + i * 36;
-            g.fillStyle = '#020617'; g.fillRect(16, y, 480, 30);
-            g.fillStyle = '#94a3b8'; g.textAlign = 'left'; g.font = 'bold 18px monospace'; g.fillText((i + 1) + '着', 26, y + 21);
-            g.fillStyle = r.numBg; g.fillRect(78, y + 3, 36, 24);
-            g.fillStyle = r.numFg; g.textAlign = 'center'; g.fillText(String(r.num), 96, y + 21);
-            g.fillStyle = '#f8fafc'; g.textAlign = 'left'; g.font = 'bold 17px sans-serif'; g.fillText(r.name, 128, y + 21);
-            g.fillStyle = r.isClose ? '#fde047' : '#fb923c'; g.textAlign = 'right'; g.font = 'bold 18px monospace'; g.fillText(r.gap, 484, y + 21);
-          }
-        } else {
-          g.fillStyle = '#64748b'; g.textAlign = 'center'; g.font = 'bold 26px sans-serif';
-          g.fillText(officialCtx ? officialCtx.race.name : 'JRA G1 LIVE', 256, 155);
-        }
-        board3DTex.needsUpdate = true;
-      }
-      draw3DBoard(officialCtx ? officialCtx.race.name : 'G1 着順掲示板', null, false, false);
-
-      var b3Group = new THREE.Group(); b3Group.position.set(36, 0, -4);
-      var tvPillarMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
-      var b3L = new THREE.Mesh(new THREE.BoxGeometry(0.8, 7.5, 0.8), tvPillarMat); b3L.position.set(-5.8, 3.75, 0); b3Group.add(b3L);
-      var b3R = new THREE.Mesh(new THREE.BoxGeometry(0.8, 7.5, 0.8), tvPillarMat); b3R.position.set(5.8, 3.75, 0); b3Group.add(b3R);
-      var b3F = new THREE.Mesh(new THREE.BoxGeometry(14.8, 7.8, 0.7), new THREE.MeshLambertMaterial({ color: 0x0f172a })); b3F.position.set(0, 9.2, 0); b3Group.add(b3F);
-      var b3S = new THREE.Mesh(new THREE.PlaneGeometry(14.0, 7.0), new THREE.MeshBasicMaterial({ map: board3DTex })); b3S.position.set(0, 9.2, 0.38); b3Group.add(b3S);
-      ctx.scene.add(b3Group);
-
-      var furlongDists = [400, 300, 200, 100];
-      var fRedMat = new THREE.MeshLambertMaterial({ color: 0xef4444 }), fWhtMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
-      for (var fi = 0; fi < furlongDists.length; fi++) {
-        var fs = GOAL_S - (furlongDists[fi] / DIST_SCALE), isRed = (furlongDists[fi] === 200 || furlongDists[fi] === 400);
-        var fSides = [-HALF_W - 0.9, HALF_W + 0.9];
-        for (var fsi = 0; fsi < 2; fsi++) {
-          var fInfo = sampleTrack(fs, fSides[fsi], pA);
-          var fPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.7, 8), railMat); fPole.position.set(pA.x, 1.35, pA.z); ctx.scene.add(fPole);
-          var fDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.14, 16), isRed ? fRedMat : fWhtMat);
-          fDisc.rotation.z = Math.PI / 2; fDisc.rotation.y = fInfo.yaw; fDisc.position.set(pA.x, 2.75, pA.z); ctx.scene.add(fDisc);
-        }
+        var mx = (px + Math.cos(a1) * PADDOCK_R) * 0.5;
+        var mz = (pz + Math.sin(a1) * PADDOCK_R) * 0.5;
+        var my = getTerrainY(mx, mz);
+        var ry = Math.atan2(Math.cos(a1) * PADDOCK_R - px, Math.sin(a1) * PADDOCK_R - pz);
+        var rTop = new THREE.Mesh(railGeo, fenceMat);
+        rTop.position.set(mx, my + 1.05, mz); rTop.rotation.y = ry; ctx.scene.add(rTop);
+        var rMid = new THREE.Mesh(railGeo, fenceMat);
+        rMid.position.set(mx, my + 0.62, mz); rMid.rotation.y = ry; ctx.scene.add(rMid);
       }
 
-      var goalW = new THREE.Mesh(new THREE.PlaneGeometry(0.80, TRACK.turfWidth), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-      goalW.rotation.x = -Math.PI / 2; goalW.position.set(TRACK.goalX, 0.03, TRACK.radius); ctx.scene.add(goalW);
-      var goalR = new THREE.Mesh(new THREE.PlaneGeometry(0.16, TRACK.turfWidth), new THREE.MeshBasicMaterial({ color: 0xdc2626 }));
-      goalR.rotation.x = -Math.PI / 2; goalR.position.set(TRACK.goalX, 0.04, TRACK.radius); ctx.scene.add(goalR);
+      var barn = new THREE.Group();
+      barn.position.set(0, getTerrainY(0, -24.5), -24.5);
+      var barnWinMat = new THREE.MeshBasicMaterial({ color: 0x334155, polygonOffset: true, polygonOffsetFactor: -1 });
+      var lanternMat = new THREE.MeshBasicMaterial({ color: 0x475569 });
+      var bWall = new THREE.Mesh(new THREE.BoxGeometry(11.5, 4.4, 6.2), new THREE.MeshLambertMaterial({ color: 0x9a3412 }));
+      bWall.position.y = 2.2; barn.add(bWall);
+      var bRoof = new THREE.Mesh(new THREE.ConeGeometry(8.8, 3.2, 4), new THREE.MeshLambertMaterial({ color: 0x334155 }));
+      bRoof.rotation.y = Math.PI / 4; bRoof.scale.set(1.08, 1.0, 0.72); bRoof.position.y = 5.8; barn.add(bRoof);
+      var bDoor = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.8, 0.14), new THREE.MeshLambertMaterial({ color: 0x5c240c }));
+      bDoor.position.set(0, 1.4, 3.12); barn.add(bDoor);
+      var bWinL = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.1), barnWinMat);
+      bWinL.position.set(-3.4, 2.4, 3.14); barn.add(bWinL);
+      var bWinR = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.1), barnWinMat);
+      bWinR.position.set(3.4, 2.4, 3.14); barn.add(bWinR);
+      var bLantern = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), lanternMat);
+      bLantern.position.set(0, 3.5, 3.35); barn.add(bLantern);
+      ctx.scene.add(barn);
 
-      function buildGoalPost(zPos) {
-        var gp = new THREE.Group(); gp.position.set(TRACK.goalX, 0, zPos);
-        var base = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.6, 1.1), fWhtMat); base.position.y = 0.3; gp.add(base);
-        var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 4.6, 10), new THREE.MeshLambertMaterial({ color: 0xdc2626 })); pole.position.y = 2.6; gp.add(pole);
-        var ring = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.18, 20), new THREE.MeshLambertMaterial({ color: 0xfacc15 })); ring.rotation.x = Math.PI / 2; ring.position.y = 4.9; gp.add(ring);
-        var disc = new THREE.Mesh(new THREE.CylinderGeometry(0.70, 0.70, 0.22, 20), new THREE.MeshLambertMaterial({ color: 0xdc2626 })); disc.rotation.x = Math.PI / 2; disc.position.y = 4.9; gp.add(disc);
-        ctx.scene.add(gp);
+      var troughGroup = new THREE.Group();
+      var trY = getTerrainY(TROUGH_POS.x, TROUGH_POS.z);
+      troughGroup.position.set(TROUGH_POS.x, trY, TROUGH_POS.z);
+      var tBase = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.72, 1.4), new THREE.MeshLambertMaterial({ color: 0x6b4423 }));
+      tBase.position.y = 0.36; troughGroup.add(tBase);
+      var tWater = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 1.15), new THREE.MeshPhongMaterial({ color: 0x38bdf8, shininess: 90, polygonOffset: true, polygonOffsetFactor: -1 }));
+      tWater.rotation.x = -Math.PI / 2; tWater.position.y = 0.74; troughGroup.add(tWater);
+      ctx.scene.add(troughGroup);
+
+      var hayGroup = new THREE.Group();
+      var hayBaseY = getTerrainY(HAY_POS.x, HAY_POS.z);
+      hayGroup.position.set(HAY_POS.x, hayBaseY, HAY_POS.z);
+      var hayMat = new THREE.MeshLambertMaterial({ color: 0xd9a03b });
+      var hayMain = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.84, 1.35, 16), hayMat);
+      hayMain.position.y = 0.68; hayGroup.add(hayMain);
+      var hayBand = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.03, 6, 20), new THREE.MeshLambertMaterial({ color: 0x92400e }));
+      hayBand.rotation.x = Math.PI / 2; hayBand.position.y = 0.68; hayGroup.add(hayBand);
+      var haySide = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 1.15, 14), hayMat);
+      haySide.rotation.z = Math.PI / 2; haySide.position.set(1.42, 0.68, 0.32); hayGroup.add(haySide);
+      ctx.scene.add(hayGroup);
+      var HAY_TOP_Y = hayBaseY + 1.36;
+
+      var trunkMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
+      var foliageMat = new THREE.MeshLambertMaterial({ color: 0xf9a8d4 });
+      var treeCoords = [[-26, -15, 1.25], [26, -14, 1.2], [-27, 12, 1.15], [27, 13, 1.2], [15, -28, 1.3], [-16, -27, 1.2]];
+      for (var ti = 0; ti < treeCoords.length; ti++) {
+        var tc = treeCoords[ti];
+        var tg = new THREE.Group();
+        tg.position.set(tc[0], getTerrainY(tc[0], tc[1]), tc[1]);
+        var tk = new THREE.Mesh(new THREE.CylinderGeometry(0.26 * tc[2], 0.42 * tc[2], 3.0 * tc[2], 8), trunkMat);
+        tk.position.y = 1.5 * tc[2]; tg.add(tk);
+        var cr = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1 * tc[2], 1), foliageMat);
+        cr.position.y = 3.8 * tc[2]; tg.add(cr);
+        ctx.scene.add(tg);
       }
-      buildGoalPost(INNER_R - 1.1); buildGoalPost(OUTER_R + 1.1);
 
-      var standGroup = new THREE.Group(); standGroup.position.set(16, 0, 86);
-      var sBase = new THREE.Mesh(new THREE.BoxGeometry(118, 14, 14), new THREE.MeshLambertMaterial({ color: 0x334155 })); sBase.position.set(0, 7, 4); standGroup.add(sBase);
-      var sSeat = new THREE.Mesh(new THREE.BoxGeometry(116, 8, 8), new THREE.MeshLambertMaterial({ color: 0x475569 })); sSeat.position.set(0, 4, -2); standGroup.add(sSeat);
-      var standRoofMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9, transparent: true, opacity: 1.0 });
-      var sRoof = new THREE.Mesh(new THREE.BoxGeometry(122, 1.0, 18), standRoofMat); sRoof.position.set(0, 15.5, -1); standGroup.add(sRoof);
-      ctx.scene.add(standGroup);
-
-      var hurdleGroup = new THREE.Group();
-      var hBar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.15, 14), new THREE.MeshLambertMaterial({ color: 0x166534 })); hBar.position.set(0, 0.58, 0); hurdleGroup.add(hBar);
-      var hTop = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.22, 14.2), new THREE.MeshLambertMaterial({ color: 0xfacc15 })); hTop.position.set(0, 1.18, 0); hurdleGroup.add(hTop);
-      hurdleGroup.position.set(TRACK.hurdleX, 0, TRACK.radius); hurdleGroup.visible = false; ctx.scene.add(hurdleGroup);
-
-      var gateGroup = new THREE.Group(); gateGroup.position.set(TRACK.gateX, 0, TRACK.radius);
-      var STALL_W = 1.88, GATE_TOTAL_W = STALL_W * 8, gateDoors = [], gateLamps = [];
-      var gateFrameMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
-      var trussTop = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.30, GATE_TOTAL_W + 1.4), gateFrameMat); trussTop.position.set(0, 3.30, 0); gateGroup.add(trussTop);
-      for (var si = 0; si < 8; si++) {
-        var st = JRA_STALLS[si], zCenter = -GATE_TOTAL_W * 0.5 + (si + 0.5) * STALL_W;
-        var colorMat = new THREE.MeshLambertMaterial({ color: st.hex });
-        var plateMat = new THREE.MeshBasicMaterial({ map: Coats.getSaddleClothTexture(st.num, st.bg, st.fg) });
-        var div = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 0.10), gateFrameMat); div.position.set(0, 1.1, zCenter - STALL_W * 0.5); gateGroup.add(div);
-        if (si === 7) { var divL = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 0.10), gateFrameMat); divL.position.set(0, 1.1, zCenter + STALL_W * 0.5); gateGroup.add(divL); }
-        var tBar = new THREE.Mesh(new THREE.BoxGeometry(3.25, 0.28, STALL_W - 0.06), colorMat); tBar.position.set(0, 2.92, zCenter); gateGroup.add(tBar);
-        var fPl = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.92), plateMat); fPl.rotation.y = Math.PI / 2; fPl.position.set(1.66, 2.82, zCenter); gateGroup.add(fPl);
-        var bPl = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.92), plateMat); bPl.rotation.y = -Math.PI / 2; bPl.position.set(-1.66, 2.82, zCenter); gateGroup.add(bPl);
-        var lMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-        var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), lMat); lamp.position.set(1.68, 3.42, zCenter); gateGroup.add(lamp); gateLamps.push(lMat);
-        var dW = STALL_W * 0.46;
-        var lpiv = new THREE.Group(); lpiv.position.set(1.55, 0, zCenter - STALL_W * 0.46);
-        var lm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.62, dW), gateFrameMat); lm.position.set(0, 0.92, dW * 0.5); lpiv.add(lm);
-        var la = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.32, dW), colorMat); la.position.set(0, 1.56, dW * 0.5); lpiv.add(la); gateGroup.add(lpiv);
-        var rpiv = new THREE.Group(); rpiv.position.set(1.55, 0, zCenter + STALL_W * 0.46);
-        var rm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.62, dW), gateFrameMat); rm.position.set(0, 0.92, -dW * 0.5); rpiv.add(rm);
-        var ra = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.32, dW), colorMat); ra.position.set(0, 1.56, -dW * 0.5); rpiv.add(ra); gateGroup.add(rpiv);
-        gateDoors.push({ left: lpiv, right: rpiv });
+      var P_N = 120;
+      var pArr = new Float32Array(P_N * 3);
+      var pSeed = new Float32Array(P_N);
+      for (var pi = 0; pi < P_N; pi++) {
+        pArr[pi * 3] = (Math.random() - 0.5) * 48;
+        pArr[pi * 3 + 1] = Math.random() * 14 + 0.5;
+        pArr[pi * 3 + 2] = (Math.random() - 0.5) * 48;
+        pSeed[pi] = Math.random() * 6.28;
       }
-      gateGroup.visible = false; ctx.scene.add(gateGroup);
+      var pGeo = new THREE.BufferGeometry();
+      pGeo.setAttribute('position', new THREE.BufferAttribute(pArr, 3));
+      var pMat = new THREE.PointsMaterial({ color: 0xffc0da, size: 0.28, transparent: true, opacity: 0.88, depthWrite: false });
+      var seasonPts = new THREE.Points(pGeo, pMat);
+      ctx.scene.add(seasonPts);
 
-      var heroSilks = heroData.silksIdx || 0;
-      var HORSE_SPECS = [
-        { num: 7, name: heroData.name, data: heroData, silks: heroSilks, style: heroData.riderStyle || 'classic', stall: 3, cornerLane: -2.8, straightLane:  2.4, numBg: '#dc2626', numFg: '#ffffff', hero: true },
-        { num: 2, name: 'クリムゾンフレア', data: { coat: 'crimson',  pattern: 'solid',    blaze: 2, socks: [1,1,0,0], tack: { menko: 'red' } },      silks: 1, style: 'euro',  stall: 2, cornerLane: -5.2, straightLane: -3.8, numBg: '#1e293b', numFg: '#ffffff', hero: false },
-        { num: 4, name: 'シルバーウインド', data: { coat: 'gray',     pattern: 'dapple',   blaze: 1, socks: [0,0,1,1], tack: { menko: 'blue' } },     silks: 2, style: 'jpn',   stall: 4, cornerLane: -3.9, straightLane: -1.6, numBg: '#2563eb', numFg: '#ffffff', hero: false },
-        { num: 9, name: 'ミッドナイトキング', data: { coat: 'black',  pattern: 'kintsugi', blaze: 0, socks: [0,0,0,0], tack: { menko: 'charcoal' } }, silks: 3, style: 'tempo', stall: 5, cornerLane: -1.7, straightLane:  0.4, numBg: '#eab308', numFg: '#111827', hero: false },
-        { num: 5, name: 'スノーミラージュ', data: { coat: 'white',    pattern: 'sakura',   blaze: 0, socks: [0,0,0,0], tack: { menko: 'pink' } },     silks: 4, style: 'power', stall: 6, cornerLane: -0.4, straightLane:  4.2, numBg: '#16a34a', numFg: '#ffffff', hero: false }
-      ];
-
+      var pickables = [];
+      var roster = buildPaddockRoster(ctx.store);
       var horses = [];
-      for (var hi = 0; hi < HORSE_SPECS.length; hi++) {
-        var sp = HORSE_SPECS[hi];
-        var rig = Factory.buildHorse({ materialType: 'lambert', dropShadow: false, showRaceTack: true });
-        Factory.applyHorseData(rig, sp.data, {
-          isFoal: false, allowTack: true, showRaceTack: true,
-          saddleNum: sp.num, numBg: sp.numBg, numFg: sp.numFg
-        });
+      for (var hi = 0; hi < roster.length; hi++) {
+        var entry = roster[hi];
+        var sl = entry.slot;
+        var rig = Factory.buildHorse({ dropShadow: true, dropShadowOpacity: 0.28, pickData: { horseId: hi } });
+        Factory.applyHorseData(rig, entry.data, { isFoal: sl.isFoal, scale: sl.scale, allowTack: false, showRaceTack: false });
+        rig.root.position.set(sl.x, getTerrainY(sl.x, sl.z), sl.z);
         ctx.scene.add(rig.root);
+        for (var pt = 0; pt < rig.pickTargets.length; pt++) pickables.push(rig.pickTargets[pt]);
+
         horses.push({
-          spec: sp,
+          id: hi,
+          storeRef: entry.storeRef,
+          data: entry.data,
+          name: entry.data.name,
+          badge: sl.badge,
+          fav: sl.fav,
+          personality: sl.role,
+          scale: sl.isFoal ? 0.64 : sl.scale,
           rig: rig,
-          styleDef: JockeySys.RIDER_STYLES[sp.style] || JockeySys.RIDER_STYLES.classic,
-          jockey: {
-            silksIdx: sp.silks % JockeySys.SILKS_PRESETS.length,
-            driveLevel: 0, whipHand: 'R', glanceTimer: 0, glanceDir: 1,
-            glanceDoneCorner: false, glanceDoneStraight: false,
-            actionLabel: '馬なり', actionHot: false,
-            curLatX: 0, curLatLean: 0, curLean: 0.72, curSeatY: 1.72, curSeatZ: 0.02
-          },
-          s: 0, lane: sp.cornerLane, prevLane: sp.cornerLane, speed: 17.5,
-          phase: Math.random(), finished: false, finishTime: 0, finishRank: 0,
-          gateReaction: 0.15, gateLaunched: false, jumpY: 0, jumpPitch: 0
+          x: sl.x, z: sl.z, yaw: Math.random() * 6.28, speed: 0, phase: Math.random(),
+          bond: entry.data.bond || 50,
+          gloss: Math.round((entry.data.gloss !== undefined ? entry.data.gloss : 0.40) * 100),
+          state: 'GRAZE', stateTimer: 4 + Math.random() * 4,
+          targetX: sl.x, targetZ: sl.z, soloAng: Math.atan2(sl.z, sl.x),
+          targetTreat: null, brushTimer: 0, lookTimer: 0, shakeTimer: 0,
+          hopTimer: 0, zzzTimer: 0, breathTimer: 1.5 + Math.random() * 2,
+          curBodyY: 0, curN1: 0.45, curN2: 0.10, curHP: 0.25
         });
       }
-      var heroHorse = horses[0];
-      var jockeySystem = JockeySys.create(ctx.scene, horses, 18);
 
-      var menkoChipsHtml = '';
-      for (var mc = 0; mc < Coats.MENKO_PRESETS.length; mc++) {
-        var mp = Coats.MENKO_PRESETS[mc];
-        menkoChipsHtml += '<button class="rc-mchip ' + (heroData.tack.menko === mp.id ? 'active' : '') + '" data-action="menko" data-id="' + mp.id + '" type="button">' +
-          (mp.css ? '<span class="rc-mdot" style="background:' + mp.css + '"></span>' : '') + mp.label + '</button>';
-      }
-      var silksChipsHtml = '';
-      for (var sk = 0; sk < JockeySys.SILKS_PRESETS.length; sk++) {
-        var skp = JockeySys.SILKS_PRESETS[sk];
-        silksChipsHtml += '<button class="rc-mchip ' + (heroSilks === sk ? 'active' : '') + '" data-action="silks" data-id="' + sk + '" type="button">' +
-          '<span class="rc-mdot" style="background:' + skp.dot + '"></span>' + skp.label + '</button>';
-      }
+      var dogRig = Mascots.buildDog({ pickData: { isDog: true } });
+      dogRig.root.position.set(2.0, getTerrainY(2.0, 1.5), 1.5);
+      ctx.scene.add(dogRig.root);
+      for (var dp = 0; dp < dogRig.pickTargets.length; dp++) pickables.push(dogRig.pickTargets[dp]);
+      var dog = {
+        name: 'コロン', badge: '牧場犬・元気なゴールデン仲間',
+        rig: dogRig, x: 2.0, z: 1.5, yaw: 0, speed: 0, phase: 0, bond: 65, gloss: 45,
+        state: 'CHASE_FOAL', stateTimer: 6.0, targetX: 0, targetZ: 0,
+        brushTimer: 0, lookTimer: 0, hopTimer: 0, curY: 0, curP: 0, curHR: 0
+      };
+
+      var catRig = Mascots.buildCat({ pickData: { isCat: true } });
+      catRig.root.position.set(HAY_POS.x, HAY_TOP_Y, HAY_POS.z);
+      ctx.scene.add(catRig.root);
+      for (var cp = 0; cp < catRig.pickTargets.length; cp++) pickables.push(catRig.pickTargets[cp]);
+      var cat = {
+        name: 'クロ', badge: '気まぐれ・日向ぼっこ好きの黒猫',
+        rig: catRig, x: HAY_POS.x, z: HAY_POS.z, yaw: 0.4, speed: 0, phase: 0, bond: 45, gloss: 40,
+        state: 'HAY_PERCH', stateTimer: 8.0, targetX: HAY_POS.x, targetZ: HAY_POS.z,
+        brushTimer: 0, lookTimer: 0, zzzTimer: 0, blinkTimer: 3.0,
+        onHay: true, curY: 0, curP: 0, curHR: 0, curWorldY: HAY_TOP_Y
+      };
+
+      var ball = { active: false, x: 0, y: 0.8, z: 3, vx: 0, vy: 0, vz: 0 };
+      var ballMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.68, 16, 12),
+        new THREE.MeshPhongMaterial({ color: 0xf43f5e, shininess: 90 })
+      );
+      ballMesh.visible = false;
+      ballMesh.userData.isBall = true;
+      ctx.scene.add(ballMesh);
+      pickables.push(ballMesh);
+
+      var treats = [];
+      var fxList = [];
 
       ctx.hudRoot.innerHTML =
-        '<div class="rc-root">' +
-          '<div class="rc-top">' +
-            '<div class="rc-trow">' +
-              '<div class="rc-cluster">' +
-                '<button id="rc-pause" class="rc-pbtn" data-action="pause" type="button">⏸</button>' +
-                '<div class="rc-glass rc-spd">' +
-                  '<button class="rc-schip active" data-action="speed" data-id="1.0" type="button">1x</button>' +
-                  '<button class="rc-schip" data-action="speed" data-id="0.5" type="button">0.5x</button>' +
-                  '<button class="rc-schip" data-action="speed" data-id="0.25" type="button">0.25x</button>' +
-                '</div>' +
-                '<button id="rc-sound" class="rc-pbtn" data-action="sound" type="button">🔇</button>' +
-              '</div>' +
-              '<div class="rc-cluster">' +
-                '<button class="rc-pbtn" data-action="toggle-panel" type="button">💪 装備</button>' +
-                '<button id="rc-season" class="rc-pbtn" data-action="season" type="button">🌸 春</button>' +
-              '</div>' +
-            '</div>' +
-            '<div class="rc-hudrow">' +
-              (officialCtx ? '<span class="rc-rbadge">🏆 ' + officialCtx.race.name + ' · 作戦:' + officialCtx.strategy + '</span>' : '') +
-              '<div class="rc-glass rc-hud">' +
-                '<span id="rc-dist" class="rc-acc">4角 / 残 410m</span>' +
-                '<span><span id="rc-spd" class="rc-acc">64.0</span> km/h</span>' +
-                '<span>先頭 <span id="rc-lead" class="rc-acc">#7</span></span>' +
-                '<span id="rc-jk" class="rc-jtag">馬なり</span>' +
-              '</div>' +
-            '</div>' +
-            '<div id="rc-gbadge" class="rc-gbadge"></div>' +
-          '</div>' +
-          '<div id="rc-board" class="rc-board">' +
-            '<div class="rc-bhead">' +
-              '<div class="rc-lamps"><span id="rc-lconf" class="rc-lamp">確定</span><span id="rc-lphoto" class="rc-lamp">写真</span></div>' +
-              '<span class="rc-btitle">' + (officialCtx ? officialCtx.race.name : 'G1 着順掲示板') + '</span>' +
-            '</div>' +
-            '<div id="rc-brows" class="rc-brows"></div>' +
-            '<div id="rc-bsub" class="rc-bsub">着順集計中...</div>' +
-            '<div class="rc-bbtns">' +
-              '<button class="rc-bbtn replay" data-action="replay" type="button">🚁 0.25x</button>' +
-              (officialCtx
-                ? '<button class="rc-bbtn gold" data-action="return-stable" type="button">🏇 厩舎へ戻る</button>'
-                : '<button class="rc-bbtn spurt" data-action="respur" type="button">⚡ もう一回</button>') +
+        '<div id="pd-root" class="pd-root">' +
+          '<div class="pd-top pd-normal">' +
+            '<div class="pd-tgrp"><div class="pd-glass pd-brand">🐎 牧場</div></div>' +
+            '<div class="pd-tgrp">' +
+              '<button id="pd-season" class="pd-pbtn" type="button" data-action="season">🌸 春</button>' +
+              '<button id="pd-time" class="pd-pbtn" type="button" data-action="time">☀ 昼</button>' +
+              '<button id="pd-sound" class="pd-pbtn" type="button" data-action="sound">🔇</button>' +
+              '<button class="pd-pbtn" type="button" data-action="photo">📷</button>' +
             '</div>' +
           '</div>' +
-          '<button id="rc-quick" class="rc-quick ui-interactive" data-action="quick" type="button">⚡ もう一回</button>' +
-          '<div class="rc-glass rc-bbar ui-interactive">' +
-            '<button class="rc-mbtn active" data-action="mode" data-id="spurt" type="button">🔥 スパート</button>' +
-            '<button class="rc-mbtn" data-action="mode" data-id="gate" type="button">🚪 ゲート</button>' +
-            '<button class="rc-mbtn" data-action="mode" data-id="hurdle" type="button">🚧 障害</button>' +
-            '<button class="rc-mbtn" data-action="mode" data-id="parallel" type="button">🐎 並走</button>' +
-            '<button class="rc-mbtn" data-action="mode" data-id="trot" type="button">🐾 速歩</button>' +
-            '<button class="rc-mbtn" data-action="mode" data-id="idle" type="button">🧘 待機</button>' +
+          '<div id="pd-sc" class="pd-glass pd-sc pd-normal">' +
+            '<div class="pd-sc-head"><span id="pd-sc-name" class="pd-sc-name"></span><button class="pd-sc-close" type="button" data-action="sc-close">×</button></div>' +
+            '<div id="pd-sc-badge" class="pd-sc-badge"></div>' +
+            '<div id="pd-sc-act" class="pd-sc-act"></div>' +
+            '<div class="pd-brow"><span class="pd-blbl">♥ なつき</span><div class="pd-bbg"><div id="pd-bond" class="pd-bfill pd-bbond" style="width:50%"></div></div></div>' +
+            '<div class="pd-brow"><span class="pd-blbl">✨ ツヤ</span><div class="pd-bbg"><div id="pd-gloss" class="pd-bfill pd-bgloss" style="width:40%"></div></div></div>' +
           '</div>' +
-          '<div id="rc-panel" class="rc-glass rc-panel ui-interactive">' +
-            '<div class="rc-phead"><span>💪 ' + heroData.name + ' (#7)</span><button class="rc-cx" data-action="toggle-panel" type="button">×</button></div>' +
-            '<div class="rc-srow"><div class="rc-slbl"><span>前脚の筋肉</span><span id="rc-fval">' + heroData.foreMuscle.toFixed(2) + 'x</span></div><input id="rc-fsl" type="range" min="0.75" max="1.45" step="0.05" value="' + heroData.foreMuscle + '"/></div>' +
-            '<div class="rc-srow"><div class="rc-slbl"><span>後ろ脚の筋肉</span><span id="rc-hval">' + heroData.hindMuscle.toFixed(2) + 'x</span></div><input id="rc-hsl" type="range" min="0.75" max="1.45" step="0.05" value="' + heroData.hindMuscle + '"/></div>' +
-            '<div id="rc-diag" class="rc-diag"></div>' +
-            '<div class="rc-mtitle">🎭 メンコカラー</div><div class="rc-mrow">' + menkoChipsHtml + '</div>' +
-            '<div class="rc-mtitle">👕 ジョッキー勝負服</div><div class="rc-mrow">' + silksChipsHtml + '</div>' +
+          '<div id="pd-treats" class="pd-glass pd-treats pd-normal ui-interactive">' +
+            '<button class="pd-tchip active" data-action="treat-type" data-id="carrot" type="button">🥕 ニンジン</button>' +
+            '<button class="pd-tchip" data-action="treat-type" data-id="apple" type="button">🍎 リンゴ</button>' +
+            '<button class="pd-tchip" data-action="treat-type" data-id="sugar" type="button">🧊 角砂糖</button>' +
+            '<button class="pd-tchip" data-action="treat-type" data-id="grass" type="button">🌿 青草</button>' +
+          '</div>' +
+          '<div class="pd-glass pd-dock pd-normal ui-interactive">' +
+            '<button id="pd-tool-pet" class="pd-dbtn tool-pet" data-action="tool" data-id="pet" type="button">🖐 なでる</button>' +
+            '<button id="pd-tool-brush" class="pd-dbtn" data-action="tool" data-id="brush" type="button">🪥 ブラシ</button>' +
+            '<button id="pd-tool-treat" class="pd-dbtn" data-action="tool" data-id="treat" type="button">🥕 おやつ</button>' +
+            '<div class="pd-sep"></div>' +
+            '<button id="pd-ball" class="pd-dbtn" data-action="ball" type="button">⚽ ボール</button>' +
+            '<button class="pd-dbtn" data-action="call" type="button">👋 よぶ</button>' +
+            '<button class="pd-dbtn" data-action="gallop" type="button">🐎 駆ける</button>' +
+            '<button class="pd-dbtn" data-action="relax" type="button">🌿 のんびり</button>' +
+          '</div>' +
+          '<div class="pd-pbar ui-interactive">' +
+            '<button class="pd-pbtn active" data-action="look-me" type="button">👀 こっち向いて</button>' +
+            '<button class="pd-pbtn" data-action="photo-exit" type="button">✖ 戻る</button>' +
           '</div>' +
         '</div>';
 
-      var state = {
-        mode: 'spurt',
-        paused: false,
-        timeScale: 1.0,
-        raceTime: 0,
-        finishedCount: 0,
-        hoofTimer: 0,
-        gateState: 'closed',
-        gateTimer: 0,
-        gateDoorAngle: 0,
-        gateDoorVel: 0,
-        snapCamera: true,
-        board: { active: false, finishClock: 0, shown: false, photoNeeded: false, confirmed: false, rows: [] }
-      };
-
       function syncSoundBtn() {
-        var b = document.getElementById('rc-sound');
+        var b = document.getElementById('pd-sound');
         if (!b) return;
         b.textContent = ctx.audio.enabled ? '🔊' : '🔇';
         b.classList.toggle('active', !!ctx.audio.enabled);
       }
 
-      function applySeason(idx) {
-        seasonIdx = ((idx % SEASONS.length) + SEASONS.length) % SEASONS.length;
-        meta.seasonIdx = seasonIdx; store.save();
+      function applyEnvironment() {
         var s = SEASONS[seasonIdx];
-        document.getElementById('rc-season').textContent = s.label;
-        skyDomeMat.map = buildSeasonPanorama(THREE, s.key); skyDomeMat.needsUpdate = true;
-        ctx.scene.fog.color.setHex(s.fogCol); ctx.scene.fog.density = s.fogDensity; ctx.scene.background.setHex(s.fogCol);
-        hemiLight.color.setHex(s.hemiSky); hemiLight.groundColor.setHex(s.hemiGnd); hemiLight.intensity = s.hemiInt;
-        sunLight.color.setHex(s.sunCol); sunLight.intensity = s.sunInt; sunLight.position.set(s.sunOff[0], s.sunOff[1], s.sunOff[2]);
-        groundMat.color.setHex(s.turfTint);
-        pondMat.map = buildPondTexture(THREE, s.key); pondMat.needsUpdate = true;
-        pMat.map = buildParticleTexture(THREE, s.key); pMat.size = s.pSize; pMat.opacity = s.pOpacity; pMat.needsUpdate = true;
+        var tm = TIMES[timeIdx];
+        document.getElementById('pd-season').textContent = s.label;
+        document.getElementById('pd-time').textContent = tm.label;
+        redrawSky();
+        ctx.scene.background.setHex(tm.fog);
+        ctx.scene.fog.color.setHex(tm.fog);
+        hemiLight.color.setHex(tm.hemi); hemiLight.intensity = tm.hInt;
+        sunLight.color.setHex(tm.sun); sunLight.intensity = tm.sInt;
+        sunLight.position.set(tm.sPos[0], tm.sPos[1], tm.sPos[2]);
+        groundMat.color.setHex(s.grass);
+        foliageMat.color.setHex(s.leaf);
+        mtnMat.color.setHex(s.mtn);
+        barnWinMat.color.setHex(tm.night ? 0xfde047 : 0x334155);
+        lanternMat.color.setHex(tm.night ? 0xffd166 : 0x475569);
+        lanternLight.intensity = tm.night ? 2.2 : 0;
+        seasonPts.visible = (s.key !== 'summer') || tm.night;
+        pMat.color.setHex(s.pCol);
+        pMat.size = (s.key === 'summer' && tm.night) ? 0.34 : 0.26;
       }
 
-      function applyHeroVisuals() {
-        Factory.applyHorseData(heroHorse.rig, heroData, {
-          isFoal: false, allowTack: true, showRaceTack: true,
-          saddleNum: 7, numBg: '#dc2626', numFg: '#ffffff'
-        });
-        var f = heroData.foreMuscle, h = heroData.hindMuscle;
-        var diag = document.getElementById('rc-diag');
-        if (diag) {
-          diag.textContent = (h >= 1.25 && f >= 1.20) ? '超パワー型（ロケットスタート＆豪快な末脚）'
-            : (h >= 1.25 ? '追い込み末脚特化型（トモ＆下腿強化で直線突き抜け）'
-            : (f >= 1.25 ? '先行スピード型（胸前＆前腕強化で好スタート）'
-            : (h <= 0.85 ? '軽量スレンダー型（終盤やや苦戦・接戦向け）' : 'バランス型サラブレッド（末脚標準・接戦仕様）')));
+      function spawnFX(type, x, y, z, count) {
+        for (var i = 0; i < (count || 1); i++) {
+          var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: getFxTex(THREE, type), transparent: true, depthWrite: false }));
+          sp.position.set(x + (Math.random() - 0.5) * 0.5, y + Math.random() * 0.3, z + (Math.random() - 0.5) * 0.5);
+          var sc = type === 'breath' ? 0.45 : (type === 'water' ? 0.28 : 0.52);
+          sp.scale.set(sc, sc, 1);
+          ctx.scene.add(sp);
+          fxList.push({
+            sp: sp, life: 1.0,
+            vx: (Math.random() - 0.5) * 0.6,
+            vy: type === 'water' ? 2.2 : (type === 'breath' ? 0.55 : 1.1),
+            vz: (Math.random() - 0.5) * 0.6,
+            grav: type === 'water' ? 5.5 : 0
+          });
         }
       }
 
-      function hideBoard() {
-        state.board = { active: false, finishClock: 0, shown: false, photoNeeded: false, confirmed: false, rows: [] };
-        document.getElementById('rc-board').classList.remove('show');
-        document.getElementById('rc-lconf').className = 'rc-lamp';
-        document.getElementById('rc-lphoto').className = 'rc-lamp';
-        draw3DBoard(officialCtx ? officialCtx.race.name : 'G1 着順掲示板', null, false, false);
+      function syncHorseToStore(hr, stressDrop) {
+        if (!hr.storeRef) return;
+        hr.storeRef.bond = Math.round(hr.bond);
+        hr.storeRef.gloss = clamp(hr.gloss / 100, 0, 1);
+        if (stressDrop) hr.storeRef.stress = clamp((hr.storeRef.stress || 0) - stressDrop, 0, 100);
+        ctx.store.save();
       }
 
-      function resetMode(newMode) {
-        state.mode = newMode;
-        state.raceTime = 0;
-        state.finishedCount = 0;
-        hideBoard();
-        document.getElementById('rc-gbadge').classList.remove('show');
-        gateGroup.visible = (newMode === 'gate');
-        hurdleGroup.visible = (newMode === 'hurdle');
+      var camState = { yaw: 0.35, pitch: 0.36, dist: 17.5, target: new THREE.Vector3(0, 1.2, 0), curTarget: new THREE.Vector3(0, 1.2, 0) };
+      var selectedId = null;
+      var currentTool = 'pet';
+      var activeTreatType = 'carrot';
 
-        var mBtns = ctx.hudRoot.querySelectorAll('.rc-mbtn');
-        for (var i = 0; i < mBtns.length; i++) mBtns[i].classList.toggle('active', mBtns[i].getAttribute('data-id') === newMode);
+      var raycaster = new THREE.Raycaster();
+      var pointerNDC = new THREE.Vector2();
+      function rayHit(cx, cy, list) {
+        pointerNDC.x = (cx / window.innerWidth) * 2 - 1;
+        pointerNDC.y = -(cy / window.innerHeight) * 2 + 1;
+        raycaster.setFromCamera(pointerNDC, ctx.camera);
+        var hits = raycaster.intersectObjects(list || pickables, false);
+        return hits.length ? { obj: hits[0].object, pt: hits[0].point } : null;
+      }
 
-        var qBtn = document.getElementById('rc-quick');
-        qBtn.style.display = 'inline-block';
-
-        var stratOff = 0;
-        if (officialCtx) {
-          if (officialCtx.strategy === '逃げ') stratOff = 5.5;
-          else if (officialCtx.strategy === '先行') stratOff = 2.6;
-          else if (officialCtx.strategy === '追込') stratOff = -2.4;
-        }
-
-        for (var h = 0; h < horses.length; h++) {
-          var hr = horses[h];
-          hr.jockey.driveLevel = 0; hr.jockey.whipHand = 'R'; hr.jockey.glanceTimer = 0;
-          hr.jockey.glanceDoneCorner = false; hr.jockey.glanceDoneStraight = false;
-          hr.jockey.actionLabel = '馬なり'; hr.jockey.actionHot = false;
-          hr.finished = false; hr.finishTime = 0; hr.finishRank = 0;
-        }
-
-        if (newMode === 'spurt') {
-          qBtn.textContent = '⚡ もう一回';
-          var cStarts = [SPURT_START_S - 2.8 + stratOff, SPURT_START_S + 3.2, SPURT_START_S + 1.4, SPURT_START_S - 0.6, SPURT_START_S - 4.2];
-          for (var h1 = 0; h1 < horses.length; h1++) {
-            horses[h1].s = cStarts[h1]; horses[h1].lane = horses[h1].spec.cornerLane; horses[h1].prevLane = horses[h1].lane; horses[h1].speed = 17.5;
-          }
-        } else if (newMode === 'gate') {
-          state.gateState = 'closed'; state.gateTimer = 0; state.gateDoorAngle = 0; state.gateDoorVel = 0;
-          qBtn.textContent = '⚡ 今すぐ開門！';
-          var gateS = TRACK.halfS + TRACK.gateX;
-          for (var h2 = 0; h2 < horses.length; h2++) {
-            var hr2 = horses[h2];
-            hr2.s = gateS - 0.5; hr2.lane = -GATE_TOTAL_W * 0.5 + (hr2.spec.stall - 0.5) * STALL_W;
-            hr2.prevLane = hr2.lane; hr2.speed = 0; hr2.gateLaunched = false;
-            hr2.gateReaction = hr2.spec.hero ? clamp(0.18 - (heroData.foreMuscle - 1.0) * 0.25, 0.04, 0.30) : (0.10 + h2 * 0.04);
-          }
-        } else if (newMode === 'hurdle') {
-          qBtn.textContent = '⚡ もう一回';
-          var hS = TRACK.halfS + TRACK.hurdleX;
-          for (var h3 = 0; h3 < horses.length; h3++) {
-            horses[h3].s = hS - 28 + (h3 === 0 ? 1.5 : -h3 * 1.4); horses[h3].lane = horses[h3].spec.straightLane * 0.65;
-            horses[h3].prevLane = horses[h3].lane; horses[h3].speed = 14.5;
-          }
-        } else {
-          qBtn.textContent = '⚡ リセット';
-          for (var h4 = 0; h4 < horses.length; h4++) {
-            horses[h4].s = 40 - h4 * 1.8; horses[h4].lane = horses[h4].spec.straightLane; horses[h4].prevLane = horses[h4].lane;
-            horses[h4].speed = (newMode === 'parallel') ? 16.0 : (newMode === 'trot' ? 6.5 : 0);
+      function spawnTreat(x, z, type) {
+        var m = new THREE.Mesh(
+          type === 'sugar' ? new THREE.BoxGeometry(0.24, 0.24, 0.24) : new THREE.SphereGeometry(0.20, 10, 8),
+          new THREE.MeshLambertMaterial({ color: TREAT_COLORS[type] || 0xf97316 })
+        );
+        if (type === 'carrot') m.scale.set(0.7, 0.7, 1.8);
+        m.position.set(x, getTerrainY(x, z) + 0.16, z);
+        ctx.scene.add(m);
+        var tr = { mesh: m, x: x, z: z, type: type, eaten: false };
+        treats.push(tr);
+        for (var i = 0; i < horses.length; i++) {
+          if (!horses[i].targetTreat) {
+            horses[i].targetTreat = tr;
+            horses[i].state = 'TREAT';
+            horses[i].stateTimer = 10.0;
           }
         }
-        state.snapCamera = true;
+        ctx.toast('🎁 ' + TREAT_NAMES[type] + ' を置いたよ！');
       }
 
-      function triggerGateOpen() {
-        if (state.gateState !== 'closed') return;
-        state.gateState = 'opening'; state.gateDoorVel = 12.0;
-        if (ctx.audio.playGateOpen) ctx.audio.playGateOpen();
-        for (var i = 0; i < gateLamps.length; i++) gateLamps[i].color.setHex(0x22c55e);
-        var reactMs = Math.round(heroHorse.gateReaction * 1000);
-        var grade = reactMs <= 110 ? '🌟 抜群のロケットスタート！' : (reactMs <= 180 ? '⚡ 好スタート！' : '🐎 まずまずのスタート');
-        var gb = document.getElementById('rc-gbadge');
-        gb.textContent = '#7 ' + heroData.name + ' 反応 ' + reactMs + 'ms ' + grade;
-        gb.classList.add('show');
-        document.getElementById('rc-quick').textContent = '⚡ もう一回';
+      function doBrush(cx, cy) {
+        var h = rayHit(cx, cy, pickables);
+        if (!h) return false;
+        if (h.obj.userData.isCat) {
+          cat.brushTimer = 1.8; cat.gloss = clamp(cat.gloss + 2.5, 0, 100); cat.bond = clamp(cat.bond + 1.5, 0, 100);
+          cat.rig.furMat.roughness = lerp(0.54, 0.25, cat.gloss / 100);
+          spawnFX('sparkle', h.pt.x, h.pt.y + 0.1, h.pt.z, 2);
+          if (ctx.audio.playBrush) ctx.audio.playBrush();
+          return true;
+        }
+        if (h.obj.userData.isDog) {
+          dog.brushTimer = 1.8; dog.gloss = clamp(dog.gloss + 2.5, 0, 100); dog.bond = clamp(dog.bond + 1.5, 0, 100);
+          dog.rig.furMat.roughness = lerp(0.74, 0.35, dog.gloss / 100);
+          spawnFX('sparkle', h.pt.x, h.pt.y + 0.1, h.pt.z, 2);
+          if (ctx.audio.playBrush) ctx.audio.playBrush();
+          return true;
+        }
+        if (h.obj.userData.horseId !== undefined) {
+          var hr = horses[h.obj.userData.horseId];
+          hr.brushTimer = 1.8; hr.gloss = clamp(hr.gloss + 2.5, 0, 100); hr.bond = clamp(hr.bond + 1.5, 0, 100);
+          if (hr.rig.coatMat.roughness !== undefined) hr.rig.coatMat.roughness = lerp(0.72, 0.40, hr.gloss / 100);
+          syncHorseToStore(hr, 0.6);
+          spawnFX('sparkle', h.pt.x, h.pt.y + 0.15, h.pt.z, 2);
+          if (ctx.audio.playBrush) ctx.audio.playBrush();
+          return true;
+        }
+        return false;
       }
 
-      function settleOfficialRace(heroRank) {
-        if (!officialCtx || officialCtx.settled) return '';
-        officialCtx.settled = true;
-        var race = officialCtx.race;
-        var prize = heroRank === 1 ? race.prize : (heroRank === 2 ? Math.round(race.prize * 0.4) : (heroRank === 3 ? Math.round(race.prize * 0.2) : 0));
-        meta.funds += prize;
-        if (heroRank <= 3) heroData.record[heroRank - 1]++; else heroData.record[3]++;
-        heroData.fatigue = clamp(heroData.fatigue + 28, 0, 100);
-        heroData.stress = clamp(heroData.stress + 16, 0, 100);
-        heroData.readiness = Math.max(30, heroData.readiness - 18);
-        heroData.targetRaceId = RACES_NEXT_MAP[race.id] || 'r1';
-        heroData.weeksLeft = 4;
-        meta.week++;
-        meta.ap = 2;
-        store.state.pendingRace = null;
-        store.save();
-        var msg = heroData.name + ' ' + heroRank + '着！' + (prize > 0 ? (' 賞金 ' + prize + '万獲得！') : '');
-        ctx.toast(msg);
-        return msg;
+      function handleTap(cx, cy) {
+        if (ctx.audio.unlock) ctx.audio.unlock();
+        var h = rayHit(cx, cy, pickables);
+        if (h) {
+          if (h.obj.userData.isBall) {
+            ball.vy = 5.0; ball.vx = (Math.random() - 0.5) * 6; ball.vz = (Math.random() - 0.5) * 6;
+            if (ctx.audio.playBoing) ctx.audio.playBoing();
+            return;
+          }
+          if (h.obj.userData.isCat) {
+            selectedId = CAT_ID; camState.dist = 5.2;
+            if (currentTool === 'brush') doBrush(cx, cy);
+            else {
+              cat.state = 'HAPPY'; cat.stateTimer = 3.2; cat.bond = clamp(cat.bond + 8, 0, 100);
+              spawnFX('heart', cat.x, cat.rig.root.position.y + 0.65, cat.z, 4);
+              if (ctx.audio.playMeow) ctx.audio.playMeow();
+              ctx.toast('🐱 クロをなでたよ！ゴロゴロご機嫌 ♥');
+            }
+            return;
+          }
+          if (h.obj.userData.isDog) {
+            selectedId = DOG_ID; camState.dist = 6.2;
+            if (currentTool === 'brush') doBrush(cx, cy);
+            else {
+              dog.state = 'HAPPY'; dog.stateTimer = 3.2; dog.hopTimer = 0.8; dog.bond = clamp(dog.bond + 8, 0, 100);
+              spawnFX('heart', dog.x, dog.rig.root.position.y + 0.9, dog.z, 4);
+              if (ctx.audio.playBark) ctx.audio.playBark();
+              ctx.toast('🐶 コロンをなでたよ！尻尾ブンブン ♥');
+            }
+            return;
+          }
+          if (h.obj.userData.horseId !== undefined) {
+            var hr = horses[h.obj.userData.horseId];
+            selectedId = hr.id; camState.dist = 8.2;
+            if (currentTool === 'brush') doBrush(cx, cy);
+            else {
+              hr.state = 'HAPPY'; hr.stateTimer = 3.2; hr.bond = clamp(hr.bond + 8, 0, 100);
+              var clue = hr.storeRef ? maybeDiscoverFromPaddock(hr.storeRef) : null;
+              syncHorseToStore(hr, 4);
+              spawnFX('heart', hr.x, hr.rig.root.position.y + 1.8 * hr.scale, hr.z, 4);
+              if (ctx.audio.playChime) ctx.audio.playChime(587, 880);
+              ctx.toast(clue ? ('🐎 ' + hr.name + ' ♥ ' + clue) : ('🐎 ' + hr.name + ' をなでたよ ♥'));
+            }
+            return;
+          }
+        }
+        if (currentTool === 'treat') {
+          var gh = rayHit(cx, cy, [groundMesh]);
+          if (gh && Math.hypot(gh.pt.x, gh.pt.z) < PADDOCK_R - 1.5) {
+            spawnTreat(gh.pt.x, gh.pt.z, activeTreatType);
+          }
+        }
       }
+
+      var isDrag = false, dragMoved = false, lastX = 0, lastY = 0, pinchDist = 0;
+      ctx.onDOM(ctx.canvas, 'pointerdown', function (e) { isDrag = true; dragMoved = false; lastX = e.clientX; lastY = e.clientY; });
+      ctx.onDOM(window, 'pointermove', function (e) {
+        if (!isDrag) return;
+        var dx = e.clientX - lastX, dy = e.clientY - lastY;
+        if (Math.hypot(dx, dy) > 4) dragMoved = true;
+        if (currentTool === 'brush' && doBrush(e.clientX, e.clientY)) { lastX = e.clientX; lastY = e.clientY; return; }
+        camState.yaw -= dx * 0.007;
+        camState.pitch = clamp(camState.pitch + dy * 0.005, 0.12, 1.25);
+        lastX = e.clientX; lastY = e.clientY;
+      });
+      ctx.onDOM(window, 'pointerup', function (e) {
+        if (isDrag && !dragMoved) handleTap(e.clientX, e.clientY);
+        isDrag = false;
+      });
+      ctx.onDOM(ctx.canvas, 'wheel', function (e) { camState.dist = clamp(camState.dist + e.deltaY * 0.012, 4.0, 34.0); }, { passive: true });
+      ctx.onDOM(ctx.canvas, 'touchstart', function (e) {
+        if (e.touches.length === 2) {
+          isDrag = false;
+          pinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        }
+      }, { passive: true });
+      ctx.onDOM(ctx.canvas, 'touchmove', function (e) {
+        if (e.touches.length === 2) {
+          var nd = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+          camState.dist = clamp(camState.dist - (nd - pinchDist) * 0.04, 4.0, 34.0);
+          pinchDist = nd;
+        }
+      }, { passive: true });
 
       ctx.onDOM(ctx.hudRoot, 'click', function (e) {
         var btn = e.target.closest('[data-action]');
         if (!btn) return;
-        var act = btn.getAttribute('data-action'), id = btn.getAttribute('data-id');
+        var act = btn.getAttribute('data-action');
+        var id = btn.getAttribute('data-id');
         if (ctx.audio.unlock) ctx.audio.unlock();
 
-        if (act === 'pause') {
-          state.paused = !state.paused;
-          btn.textContent = state.paused ? '▶' : '⏸';
-          if (state.paused && ctx.audio.setCrowdLevel) ctx.audio.setCrowdLevel(0);
+        if (act === 'season') {
+          seasonIdx = (seasonIdx + 1) % SEASONS.length;
+          meta.seasonIdx = seasonIdx; ctx.store.save();
+          applyEnvironment();
           return;
         }
-        if (act === 'speed') {
-          state.timeScale = parseFloat(id) || 1.0;
-          var sbs = ctx.hudRoot.querySelectorAll('.rc-schip');
-          for (var i = 0; i < sbs.length; i++) sbs[i].classList.toggle('active', sbs[i].getAttribute('data-id') === id);
+        if (act === 'time') {
+          timeIdx = (timeIdx + 1) % TIMES.length;
+          meta.timeIdx = timeIdx; ctx.store.save();
+          applyEnvironment();
           return;
         }
-        if (act === 'sound') { if (ctx.audio.toggle) ctx.audio.toggle(); syncSoundBtn(); return; }
-        if (act === 'season') { applySeason(seasonIdx + 1); return; }
-        if (act === 'mode') { resetMode(id); return; }
-        if (act === 'quick') { if (state.mode === 'gate' && state.gateState === 'closed') triggerGateOpen(); else resetMode(state.mode); return; }
-        if (act === 'replay') {
-          state.timeScale = 0.25;
-          var sbs2 = ctx.hudRoot.querySelectorAll('.rc-schip');
-          for (var j = 0; j < sbs2.length; j++) sbs2[j].classList.toggle('active', sbs2[j].getAttribute('data-id') === '0.25');
-          resetMode('spurt');
+        if (act === 'sound') {
+          if (ctx.audio.toggle) ctx.audio.toggle();
+          syncSoundBtn();
           return;
         }
-        if (act === 'respur') {
-          state.timeScale = 1.0;
-          var sbs3 = ctx.hudRoot.querySelectorAll('.rc-schip');
-          for (var k = 0; k < sbs3.length; k++) sbs3[k].classList.toggle('active', sbs3[k].getAttribute('data-id') === '1.0');
-          resetMode('spurt');
+        if (act === 'photo') {
+          document.getElementById('pd-root').classList.add('photo-mode');
+          ctx.kernel.setGlobalNavVisible(false);
           return;
         }
-        if (act === 'return-stable') { ctx.switchTo('stable'); return; }
-        if (act === 'toggle-panel') { document.getElementById('rc-panel').classList.toggle('open'); return; }
-        if (act === 'menko') {
-          heroData.tack.menko = id; store.save(); applyHeroVisuals();
-          var mcs = ctx.hudRoot.querySelectorAll('[data-action="menko"]');
-          for (var m = 0; m < mcs.length; m++) mcs[m].classList.toggle('active', mcs[m].getAttribute('data-id') === id);
+        if (act === 'photo-exit') {
+          document.getElementById('pd-root').classList.remove('photo-mode');
+          ctx.kernel.setGlobalNavVisible(true);
           return;
         }
-        if (act === 'silks') {
-          var sIdx = parseInt(id, 10) || 0;
-          heroData.silksIdx = sIdx; heroHorse.jockey.silksIdx = sIdx; store.save();
-          jockeySystem.setSilksColor(0, JockeySys.SILKS_PRESETS[sIdx]);
-          var sks = ctx.hudRoot.querySelectorAll('[data-action="silks"]');
-          for (var s = 0; s < sks.length; s++) sks[s].classList.toggle('active', sks[s].getAttribute('data-id') === id);
+        if (act === 'look-me') {
+          if (ctx.audio.playWhistle) ctx.audio.playWhistle();
+          for (var i = 0; i < horses.length; i++) { horses[i].lookTimer = 5.0; if (horses[i].state === 'NAP') horses[i].state = 'WALK'; }
+          dog.state = 'SIT'; dog.lookTimer = 5.0; if (ctx.audio.playBark) ctx.audio.playBark();
+          cat.state = 'SIT'; cat.lookTimer = 5.0; if (ctx.audio.playMeow) ctx.audio.playMeow();
+          return;
         }
-      });
-
-      ctx.onDOM(ctx.hudRoot, 'input', function (e) {
-        if (e.target.id === 'rc-fsl') {
-          heroData.foreMuscle = parseFloat(e.target.value);
-          document.getElementById('rc-fval').textContent = heroData.foreMuscle.toFixed(2) + 'x';
-          store.save(); applyHeroVisuals();
-        } else if (e.target.id === 'rc-hsl') {
-          heroData.hindMuscle = parseFloat(e.target.value);
-          document.getElementById('rc-hval').textContent = heroData.hindMuscle.toFixed(2) + 'x';
-          store.save(); applyHeroVisuals();
+        if (act === 'sc-close') {
+          selectedId = null; camState.dist = 17.5;
+          document.getElementById('pd-sc').classList.remove('show');
+          return;
+        }
+        if (act === 'tool') {
+          currentTool = id;
+          document.getElementById('pd-tool-pet').className = 'pd-dbtn' + (id === 'pet' ? ' tool-pet' : '');
+          document.getElementById('pd-tool-brush').className = 'pd-dbtn' + (id === 'brush' ? ' tool-brush' : '');
+          document.getElementById('pd-tool-treat').className = 'pd-dbtn' + (id === 'treat' ? ' tool-treat' : '');
+          document.getElementById('pd-treats').classList.toggle('show', id === 'treat');
+          if (id === 'brush') ctx.toast('🪥 動物をなぞってブラッシングしよう！');
+          if (id === 'treat') ctx.toast('🥕 牧草地をタップしておやつを置こう！');
+          return;
+        }
+        if (act === 'treat-type') {
+          activeTreatType = id;
+          var chips = ctx.hudRoot.querySelectorAll('.pd-tchip');
+          for (var j = 0; j < chips.length; j++) chips[j].classList.toggle('active', chips[j].getAttribute('data-id') === id);
+          return;
+        }
+        if (act === 'ball') {
+          ball.active = !ball.active;
+          ballMesh.visible = ball.active;
+          btn.classList.toggle('ball-on', ball.active);
+          if (ball.active) {
+            ball.x = 0; ball.y = 3.2; ball.z = 2.0; ball.vx = 1.5; ball.vy = 2.0; ball.vz = -1.2;
+            if (ctx.audio.playBoing) ctx.audio.playBoing();
+            dog.state = 'BALL'; dog.stateTimer = 8.0;
+            cat.state = 'BALL_BAT'; cat.onHay = false; cat.stateTimer = 8.0;
+            ctx.toast('⚽ バランスボール投入！みんな遊びだしたよ');
+          }
+          return;
+        }
+        if (act === 'call') {
+          if (ctx.audio.playWhistle) ctx.audio.playWhistle();
+          var fx = clamp(ctx.camera.position.x * 0.45, -14, 14);
+          var fz = clamp(ctx.camera.position.z * 0.45, -14, 14);
+          for (var k = 0; k < horses.length; k++) {
+            horses[k].targetTreat = null; horses[k].state = 'APPROACH';
+            horses[k].targetX = fx + (k - 1.5) * 2.4; horses[k].targetZ = fz + (k % 2) * 1.6;
+            horses[k].stateTimer = 8.0;
+          }
+          dog.state = 'APPROACH'; dog.targetX = fx + 1.2; dog.targetZ = fz + 1.5; dog.stateTimer = 7.0;
+          if (Math.random() < 0.70) {
+            cat.state = 'APPROACH'; cat.onHay = false; cat.targetX = fx - 1.2; cat.targetZ = fz + 1.5; cat.stateTimer = 7.0;
+            ctx.toast('👋 口笛で呼んだよ！コロンとクロもやってくるよ🐾');
+          } else {
+            cat.state = 'IGNORE'; cat.stateTimer = 5.0;
+            ctx.toast('👋 みんな駆けてきたよ！（クロは気まぐれ無視中🐱）');
+          }
+          return;
+        }
+        if (act === 'gallop') {
+          for (var g = 0; g < horses.length; g++) {
+            horses[g].state = 'LAP'; horses[g].soloAng = Math.atan2(horses[g].z, horses[g].x); horses[g].stateTimer = 9.0;
+          }
+          dog.state = 'CHASE_FOAL'; dog.stateTimer = 9.0;
+          ctx.toast('🐎 みんなで元気に駆け出したよ！');
+          return;
+        }
+        if (act === 'relax') {
+          for (var rx = 0; rx < horses.length; rx++) {
+            horses[rx].state = (rx === 2) ? 'NAP' : 'GRAZE'; horses[rx].stateTimer = 9.0;
+          }
+          dog.state = 'LIE_BY'; dog.stateTimer = 9.0;
+          cat.state = 'LOAF'; cat.onHay = false; cat.stateTimer = 10.0;
+          ctx.toast('🌿 牧場全体がのんびりモードになったよ');
         }
       });
 
       rt = {
-        state: state, officialCtx: officialCtx, heroData: heroData, heroHorse: heroHorse,
-        horses: horses, jockeySystem: jockeySystem,
-        gateGroup: gateGroup, hurdleGroup: hurdleGroup, gateDoors: gateDoors, gateLamps: gateLamps,
-        standRoofMat: standRoofMat, pGeo: pGeo, pSeeds: pSeeds,
-        draw3DBoard: draw3DBoard, triggerGateOpen: triggerGateOpen, settleOfficialRace: settleOfficialRace,
+        horses: horses, dog: dog, cat: cat, ball: ball, ballMesh: ballMesh,
+        treats: treats, fxList: fxList, seasonPts: seasonPts, pGeo: pGeo, pSeed: pSeed,
+        trY: trY, HAY_TOP_Y: HAY_TOP_Y, camState: camState,
         getSeasonIdx: function () { return seasonIdx; },
-        tmpPos: new THREE.Vector3(),
-        camTargetPos: new THREE.Vector3(), camTargetLook: new THREE.Vector3(),
-        camCurrentLook: new THREE.Vector3(-120, 1.5, 16), focusTarget: new THREE.Vector3(),
-        droneCornerPos: new THREE.Vector3(), droneStraightPos: new THREE.Vector3(),
-        jockeyParams: {
-          seatY: 1.72, seatZ: 0.04, lateralShiftX: 0, lateralLean: 0,
-          torsoPitch: 0.72, torsoYaw: 0, headPitch: -0.45, headYaw: 0, headRoll: 0,
-          stirrupY: 1.24, stirrupZ: 0.14, handL: new THREE.Vector3(), handR: new THREE.Vector3(),
-          whipDir: new THREE.Vector3(0, 0.2, -1), lowerPitch: 0.48
-        }
+        getTimeIdx: function () { return timeIdx; },
+        getSelectedId: function () { return selectedId; },
+        spawnFX: spawnFX,
+        syncHorseToStore: syncHorseToStore
       };
 
-      applyHeroVisuals();
-      applySeason(seasonIdx);
+      applyEnvironment();
       syncSoundBtn();
-      resetMode('spurt');
     },
 
-    update: function (rawDt, _simTime, ctx) {
+    update: function (dt, simTime, ctx) {
       if (!rt) return;
-      var st = rt.state, horses = rt.horses, heroData = rt.heroData, heroHorse = rt.heroHorse;
-      var dt = st.paused ? 0 : rawDt * st.timeScale;
-      st.raceTime += dt;
-      var simTime = st.raceTime;
+      if (ctx.audio.tick) ctx.audio.tick(dt);
 
-      rt.gateGroup.visible = (st.mode === 'gate');
-      rt.hurdleGroup.visible = (st.mode === 'hurdle');
+      var horses = rt.horses;
+      var dog = rt.dog;
+      var cat = rt.cat;
+      var ball = rt.ball;
+      var seasonIdx = rt.getSeasonIdx();
+      var timeIdx = rt.getTimeIdx();
 
-      if (st.mode === 'gate') {
-        st.gateTimer += dt;
-        if (st.gateState === 'closed') {
-          var blink = (st.gateTimer > 1.2) && (Math.floor(st.gateTimer * 8) % 2 === 0);
-          for (var gl = 0; gl < rt.gateLamps.length; gl++) rt.gateLamps[gl].color.setHex(blink ? 0xf97316 : 0xfacc15);
-          if (st.gateTimer >= 2.4) rt.triggerGateOpen();
-        } else if (st.gateState === 'opening') {
-          var targetAng = 1.52;
-          st.gateDoorVel += (targetAng - st.gateDoorAngle) * 85 * dt;
-          st.gateDoorVel *= Math.exp(-7.5 * dt);
-          st.gateDoorAngle += st.gateDoorVel * dt;
-          if (Math.abs(targetAng - st.gateDoorAngle) < 0.01 && Math.abs(st.gateDoorVel) < 0.05) {
-            st.gateDoorAngle = targetAng; st.gateState = 'open';
-          }
+      var legKeys = ['FL', 'FR', 'HL', 'HR'];
+      var legOff = { FL: 0, FR: 0.5, HL: 0.25, HR: 0.75 };
+
+      for (var hi = 0; hi < horses.length; hi++) {
+        var h = horses[hi];
+        var rig = h.rig;
+        h.brushTimer = Math.max(0, h.brushTimer - dt);
+        h.lookTimer = Math.max(0, h.lookTimer - dt);
+        h.shakeTimer = Math.max(0, h.shakeTimer - dt);
+        h.hopTimer = Math.max(0, h.hopTimer - dt);
+
+        if (h.brushTimer <= 0 && h.lookTimer <= 0) {
+          h.stateTimer -= dt;
+          if (h.stateTimer <= 0) { h.targetTreat = null; pickHorseState(h, horses); }
         }
-        for (var d = 0; d < rt.gateDoors.length; d++) {
-          rt.gateDoors[d].left.rotation.y = -st.gateDoorAngle;
-          rt.gateDoors[d].right.rotation.y = st.gateDoorAngle;
+        if (Math.random() < dt * 0.05 && h.state !== 'NAP') h.shakeTimer = 0.7;
+
+        var tSpd = 0, move = false, arrived = false;
+        if (h.state === 'WATCH_FOAL') {
+          h.targetX = horses[1].x + 2.2; h.targetZ = horses[1].z + 1.4;
+        } else if (h.state === 'TREAT' && h.targetTreat) {
+          if (h.targetTreat.eaten) { h.targetTreat = null; pickHorseState(h, horses); }
+          else { h.targetX = h.targetTreat.x; h.targetZ = h.targetTreat.z; }
         }
-      }
 
-      var first = horses[0], second = horses[1];
-      if (second.s > first.s) { var tH = first; first = second; second = tH; }
-      for (var li = 2; li < horses.length; li++) {
-        if (horses[li].s > first.s) { second = first; first = horses[li]; }
-        else if (horses[li].s > second.s) { second = horses[li]; }
-      }
-      var leadHorse = (st.mode === 'idle' || st.mode === 'trot' || st.mode === 'hurdle') ? heroHorse : first;
-
-      var jp = rt.jockeyParams;
-      var hStats = heroData.stats || { speed: 70, power: 70, guts: 70 };
-      var heroStatBonus = ((hStats.speed + hStats.power + hStats.guts) / 3 - 72) * 0.045 + ((heroData.readiness || 50) - 50) * 0.012 - (heroData.fatigue || 0) * 0.010;
-
-      for (var hIdx = 0; hIdx < horses.length; hIdx++) {
-        var hr = horses[hIdx], rig = hr.rig;
-        var isHurdle = (st.mode === 'hurdle'), isTrot = (st.mode === 'trot'), isIdle = (st.mode === 'idle');
-        var isGateWait = (st.mode === 'gate' && (st.gateState === 'closed' || !hr.gateLaunched));
-        hr.prevLane = hr.lane;
-
-        if (st.mode === 'gate') {
-          if (st.gateState !== 'closed' && st.gateTimer >= hr.gateReaction) {
-            hr.gateLaunched = true;
-            var tSpd = hr.spec.hero ? (17.2 + (heroData.foreMuscle - 1.0) * 2.2) : (16.6 + (hr.spec.num % 3) * 0.35);
-            hr.speed = lerp(hr.speed, tSpd, clamp(dt * 2.8, 0, 1));
-            hr.s += hr.speed * dt;
+        var dx = h.targetX - h.x, dz = h.targetZ - h.z, dist = Math.hypot(dx, dz);
+        if (h.brushTimer > 0 || h.lookTimer > 0) {
+          if (h.lookTimer > 0) h.yaw = lerpAngle(h.yaw, Math.atan2(ctx.camera.position.x - h.x, ctx.camera.position.z - h.z), clamp(dt * 4, 0, 1));
+        } else if (h.state === 'LAP') {
+          h.soloAng += dt * 0.42;
+          var rLap = h.personality === 'cool' ? 17.5 : 13.5;
+          dx = Math.cos(h.soloAng) * rLap - h.x; dz = Math.sin(h.soloAng) * rLap - h.z;
+          dist = Math.hypot(dx, dz); move = true; tSpd = 6.6;
+        } else if (h.state === 'TREAT' && h.targetTreat) {
+          if (dist > 1.25) { move = true; tSpd = 4.6; }
+          else {
+            h.targetTreat.eaten = true; ctx.scene.remove(h.targetTreat.mesh);
+            var isFav = (h.targetTreat.type === h.fav);
+            h.bond = clamp(h.bond + (isFav ? 18 : 9), 0, 100);
+            var clueT = h.storeRef ? maybeDiscoverFromPaddock(h.storeRef) : null;
+            rt.syncHorseToStore(h, isFav ? 8 : 4);
+            rt.spawnFX(isFav ? 'gold' : 'heart', h.x, rig.root.position.y + 1.8 * h.scale, h.z, isFav ? 6 : 3);
+            if (ctx.audio.playCrunch) ctx.audio.playCrunch();
+            if (isFav) {
+              if (ctx.audio.playWhinny) ctx.audio.playWhinny();
+              if (h.personality === 'foal') h.hopTimer = 1.1;
+              ctx.toast(clueT ? ('✨ ' + h.name + ' 大喜び！' + clueT) : ('✨ ' + h.name + ' の大好物！大喜び ♥'));
+            }
+            h.targetTreat = null; h.state = 'HAPPY'; h.stateTimer = 3.0;
           }
-        } else if (st.mode === 'spurt') {
-          hr.lane = lerp(hr.spec.cornerLane, hr.spec.straightLane, smoothstep(-6, 48, hr.s));
-          var distToGoal = GOAL_S - hr.s, baseSpd = 18.2;
-          if (hr.spec.hero) {
-            var stratKick = (rt.officialCtx && rt.officialCtx.strategy === '追込') ? 1.15 : (rt.officialCtx && rt.officialCtx.strategy === '逃げ' ? 0.72 : 1.0);
-            var kick = smoothstep(130, 10, distToGoal) * (2.25 + (heroData.hindMuscle - 1.0) * 3.4) * stratKick;
-            baseSpd = 17.8 + (heroData.foreMuscle - 1.0) * 1.0 + clamp(heroStatBonus, -0.6, 1.0) + kick;
-          } else {
-            var rBoost = (hr.spec.num === 2) ? 0.55 : (hr.spec.num === 4 ? 0.62 : (hr.spec.num === 9 ? 0.68 : 0.78));
-            var rFade = (hr.spec.num === 2) ? smoothstep(90, 0, distToGoal) * -0.45 : 0;
-            baseSpd = 17.9 + rBoost + rFade;
-          }
-          hr.speed = lerp(hr.speed, baseSpd, clamp(dt * 2.8, 0, 1));
-          hr.s += hr.speed * dt;
-          if (hr.s > GOAL_S + 34) hr.speed = lerp(hr.speed, 11.0, clamp(dt * 2.0, 0, 1));
-          if (!hr.finished && hr.s >= GOAL_S) {
-            hr.finished = true; st.finishedCount++; hr.finishRank = st.finishedCount;
-            hr.finishTime = simTime - ((hr.s - GOAL_S) / Math.max(hr.speed, 1));
-          }
-        } else if (isHurdle) {
-          hr.speed = 14.5; hr.s += hr.speed * dt;
-          var hS = TRACK.halfS + TRACK.hurdleX;
-          if (hr.s > hS + 30) hr.s = hS - 28;
-        } else if (st.mode === 'parallel') {
-          hr.speed = 16.5 + Math.sin(simTime * 0.7 + hr.spec.num) * 0.4; hr.s += hr.speed * dt;
-        } else if (isTrot) {
-          hr.speed = 6.5; hr.s += hr.speed * dt;
-        } else { hr.speed = 0; }
-
-        var laneVel = (dt > 0.0001) ? clamp((hr.lane - hr.prevLane) / dt, -4.0, 4.0) : 0;
-        var info = sampleTrack(hr.s, hr.lane, rt.tmpPos);
-        rig.root.position.copy(rt.tmpPos);
-        rig.root.rotation.y = info.yaw;
-
-        hr.jumpY = 0; hr.jumpPitch = 0;
-        var inAir = false;
-        if (isHurdle) {
-          var dxH = hr.s - (TRACK.halfS + TRACK.hurdleX);
-          if (dxH > -3.6 && dxH < 3.8) {
-            inAir = true; var u = clamp((dxH + 3.6) / 7.4, 0, 1);
-            hr.jumpY = Math.sin(u * Math.PI) * 1.48; hr.jumpPitch = Math.cos(u * Math.PI) * -0.34;
+        } else if (h.state === 'WALK' || h.state === 'WATCH_FOAL' || h.state === 'SPLASH' || h.state === 'PEEK_FENCE' || h.state === 'APPROACH') {
+          if (dist > 1.1) { move = true; tSpd = (h.state === 'APPROACH') ? 4.2 : 2.5; }
+          else {
+            arrived = true;
+            if (h.state === 'APPROACH') { h.lookTimer = 4.5; h.state = 'HAPPY'; h.stateTimer = 4.5; }
+            else if (h.state === 'SPLASH') {
+              h.yaw = lerpAngle(h.yaw, Math.atan2(TROUGH_POS.x - h.x, TROUGH_POS.z - h.z), clamp(dt * 5, 0, 1));
+              if (Math.random() < dt * 3.5) rt.spawnFX('water', TROUGH_POS.x, rt.trY + 0.85, TROUGH_POS.z, 2);
+            }
           }
         }
 
-        var strideFreq = (isIdle || isGateWait) ? 0.8 : (isTrot ? 1.85 : (hr.speed / 7.2));
-        hr.phase = (hr.phase + dt * strideFreq) % 1.0;
-        var p = hr.phase * Math.PI * 2;
-        var bodyBob = (isIdle || isGateWait) ? Math.sin(p) * 0.015 : (isTrot ? Math.abs(Math.sin(p)) * 0.08 : Math.sin(p) * 0.11);
-        rig.body.position.y = Math.max(0, bodyBob + hr.jumpY);
-        rig.body.rotation.x = (isIdle || isGateWait) ? 0 : (isTrot ? Math.sin(p) * 0.03 : Math.sin(p - 0.5) * 0.08 + hr.jumpPitch);
-        rig.body.rotation.z = info.curv * 0.16;
+        h.speed = lerp(h.speed, tSpd, clamp(dt * 4.5, 0, 1));
+        if (move && dist > 0.05) h.yaw = lerpAngle(h.yaw, Math.atan2(dx, dz), clamp(dt * 3.8, 0, 1));
+        h.x += Math.sin(h.yaw) * h.speed * dt;
+        h.z += Math.cos(h.yaw) * h.speed * dt;
+        var rH = Math.hypot(h.x, h.z);
+        if (rH > PADDOCK_R - 2.0) { h.x *= (PADDOCK_R - 2.0) / rH; h.z *= (PADDOCK_R - 2.0) / rH; }
 
-        var offsets = isTrot ? { FL: 0, FR: 0.5, HL: 0.5, HR: 0 } : { FL: 0.48, FR: 0.65, HL: 0.0, HR: 0.16 };
-        var legKeys = ['FL', 'FR', 'HL', 'HR'];
-        for (var lk = 0; lk < 4; lk++) {
-          var k = legKeys[lk], leg = rig.legs[k], isHind = (k === 'HL' || k === 'HR');
-          if (isIdle) { leg.hip.rotation.x = 0; leg.knee.rotation.x = 0; leg.fetlock.rotation.x = 0; }
-          else if (isGateWait) {
-            var paw = (k === 'FL') ? Math.max(0, Math.sin(simTime * 3.2 + hr.spec.num)) * 0.35 : 0;
-            leg.hip.rotation.x = -paw; leg.knee.rotation.x = paw * 1.4; leg.fetlock.rotation.x = 0;
-          } else if (inAir) {
-            leg.hip.rotation.x = isHind ? 0.65 : -0.85; leg.knee.rotation.x = isHind ? -0.55 : 1.35; leg.fetlock.rotation.x = isHind ? 0.40 : 0.45;
-          } else {
-            var lp = ((hr.phase + offsets[k]) % 1.0) * Math.PI * 2, amp = isTrot ? 0.42 : 0.72;
-            leg.hip.rotation.x = Math.sin(lp) * amp;
+        var hopY = h.hopTimer > 0 ? Math.abs(Math.sin(simTime * 9.0)) * 0.42 : 0;
+        rig.root.position.set(h.x, getTerrainY(h.x, h.z) + hopY, h.z);
+        rig.root.rotation.y = h.yaw;
+
+        var isNap = (h.state === 'NAP' && h.speed < 0.2 && h.brushTimer <= 0 && h.lookTimer <= 0);
+        var isGraze = ((h.state === 'GRAZE' || h.state === 'SNIFF' || (h.state === 'SPLASH' && arrived)) && h.speed < 0.2 && h.brushTimer <= 0 && h.lookTimer <= 0);
+        var isPaw = (h.state === 'PAW_APPEAL' && h.speed < 0.2);
+        var isMov = h.speed > 0.25;
+
+        h.phase = (h.phase + dt * (isMov ? h.speed * 0.42 : 0.7)) % 1.0;
+        var p = h.phase * Math.PI * 2;
+        h.curBodyY = lerp(h.curBodyY, isNap ? -0.66 : (isMov ? Math.abs(Math.sin(p)) * 0.08 : 0), clamp(dt * 4.5, 0, 1));
+        rig.body.position.y = h.curBodyY;
+
+        var tN1 = isGraze ? 1.48 : (isNap ? 1.06 : (h.state === 'LOOKOUT' ? 0.20 : (h.brushTimer > 0 ? 0.62 : 0.46)));
+        var tN2 = isGraze ? 0.28 : (h.brushTimer > 0 ? -0.05 : 0.08);
+        var tHP = isGraze ? -0.15 + Math.sin(simTime * 4.0) * 0.08 : 0.24;
+        h.curN1 = lerp(h.curN1, tN1, clamp(dt * 4.5, 0, 1));
+        h.curN2 = lerp(h.curN2, tN2, clamp(dt * 4.5, 0, 1));
+        h.curHP = lerp(h.curHP, tHP, clamp(dt * 4.5, 0, 1));
+
+        var shake = h.shakeTimer > 0 ? Math.sin(simTime * 36) * 0.25 : 0;
+        rig.lowerNeck.rotation.set(h.curN1, 0, shake);
+        rig.upperNeck.rotation.set(h.curN2, 0, shake * 0.8);
+        rig.head.rotation.set(h.curHP, 0, 0);
+
+        rig.ears[0].rotation.x = Math.sin(simTime * 2.1 + h.id) * 0.16;
+        rig.ears[1].rotation.x = Math.cos(simTime * 2.5 + h.id) * 0.16;
+        rig.tail1.rotation.set(isMov ? 0.65 : 0.18, 0, Math.sin(simTime * (isMov ? 6.0 : 2.2) + h.id) * (isMov ? 0.22 : 0.12));
+        rig.tail2.rotation.set(0.22, 0, Math.sin(simTime * (isMov ? 6.0 : 2.2) + h.id - 0.5) * 0.16);
+
+        for (var li = 0; li < 4; li++) {
+          var k = legKeys[li], lg = rig.legs[k], isH = (k === 'HL' || k === 'HR');
+          if (isNap) {
+            lg.hip.rotation.x = isH ? -1.25 : 1.15; lg.knee.rotation.x = isH ? -1.05 : -1.25; lg.fetlock.rotation.x = 0;
+          } else if (isPaw && k === 'FL') {
+            lg.hip.rotation.x = -0.55 + Math.sin(simTime * 6.5) * 0.35; lg.knee.rotation.x = 0.65; lg.fetlock.rotation.x = 0;
+          } else if (isMov) {
+            var lp = ((h.phase + legOff[k]) % 1) * Math.PI * 2;
+            var amp = h.speed > 4.2 ? 0.62 : 0.38;
+            lg.hip.rotation.x = Math.sin(lp) * amp;
             var bend = Math.max(0, -Math.cos(lp));
-            leg.knee.rotation.x = isHind ? -bend * (isTrot ? 0.45 : 0.80) : bend * (isTrot ? 0.65 : 1.10);
-            leg.fetlock.rotation.x = isHind ? bend * 0.35 : -bend * 0.25;
-          }
-        }
-
-        var lowerPitch = 0.48, upperPitch = 0.08, targetHead = 0.72;
-        if (isIdle || isGateWait) {
-          var br = Math.sin(simTime * 2.2 + hr.spec.num) * 0.04;
-          lowerPitch = 0.44 + br; upperPitch = 0.08 - br * 0.5;
-          targetHead = 0.78 + (isGateWait ? Math.sin(simTime * 4.5 + hr.spec.num) * 0.10 : 0);
-        } else if (isTrot) {
-          var bn = Math.sin(p * 2) * 0.06; lowerPitch = 0.48 + bn; upperPitch = 0.06 - bn * 0.4; targetHead = 0.72;
-        } else if (inAir) { lowerPitch = 1.05; upperPitch = 0.14; targetHead = 0.52; }
-        else {
-          var sAmt = (st.mode === 'spurt') ? 1.0 : 0.75;
-          lowerPitch = 0.92 + Math.sin(p) * 0.18 * sAmt;
-          upperPitch = 0.10 + Math.sin(p - 0.85) * 0.14 * sAmt;
-          targetHead = 0.48 + Math.sin(p - 0.85) * 0.06;
-        }
-        rig.lowerNeck.rotation.x = lowerPitch;
-        rig.upperNeck.rotation.x = upperPitch;
-        rig.head.rotation.x = targetHead - (lowerPitch + upperPitch);
-        var etw = Math.sin(simTime * 5.0 + hr.spec.num * 2.0) * 0.12;
-        rig.ears[0].rotation.x = etw; rig.ears[1].rotation.x = -etw * 0.6;
-        rig.tail1.rotation.x = ((isIdle || isGateWait) ? 0.18 : (isTrot ? 0.55 : 0.92)) + Math.sin(p) * 0.14;
-        rig.tail2.rotation.x = 0.25 + Math.sin(p - 0.9) * 0.22;
-
-        var jk = hr.jockey, sd = hr.styleDef;
-        var targetDrive = 0, targetLean = 0.72 + sd.leanOff, seatHeight = 1.76 + sd.seatOff, seatZ = 0.02;
-        var stirrupY = 1.26, stirrupZ = 0.16;
-        var handLX = 0.13, handLY = 1.74, handLZ = 0.52, handRX = -0.13, handRY = 1.74, handRZ = 0.52;
-        var whipDirX = -0.25, whipDirY = 0.15, whipDirZ = -0.95;
-        var lateralLean = clamp(info.curv * 0.14 - laneVel * 0.055, -0.26, 0.26);
-        var lateralShiftX = clamp(-info.curv * 0.05 + laneVel * 0.025, -0.10, 0.10);
-
-        var remM = (GOAL_S - hr.s) * DIST_SCALE;
-        if (st.mode === 'spurt' && !hr.finished && hr === leadHorse) {
-          if (!jk.glanceDoneCorner && remM < 340 && remM > 270) { jk.glanceDoneCorner = true; jk.glanceTimer = 0.95; jk.glanceDir = 1; }
-          else if (!jk.glanceDoneStraight && remM < 155 && remM > 70) { jk.glanceDoneStraight = true; jk.glanceTimer = 0.85; jk.glanceDir = -1; }
-        } else if (st.mode === 'parallel' && jk.glanceTimer <= 0 && Math.sin(simTime * 0.9 + hr.spec.num * 2.3) > 0.985) {
-          jk.glanceTimer = 0.85; jk.glanceDir = (hr.spec.num % 2 === 0) ? 1 : -1;
-        }
-        var headYaw = 0, headRoll = 0, torsoYaw = 0;
-        if (jk.glanceTimer > 0) {
-          jk.glanceTimer = Math.max(0, jk.glanceTimer - dt);
-          var gW = Math.sin(clamp(jk.glanceTimer / 0.90, 0, 1) * Math.PI);
-          headYaw = jk.glanceDir * gW * 1.15; headRoll = -jk.glanceDir * gW * 0.18; torsoYaw = jk.glanceDir * gW * 0.22;
-        }
-
-        jk.actionLabel = '馬なり'; jk.actionHot = false;
-        if (isIdle) {
-          targetLean = 0.14 + Math.sin(simTime * 2.0 + hr.spec.num) * 0.02; seatHeight = 1.66; seatZ = 0.04; stirrupY = 1.06; stirrupZ = 0.10;
-          handLY = 1.72; handLZ = 0.42; handRY = 1.72; handRZ = 0.42; lateralLean = 0; lateralShiftX = 0;
-          var pc = (simTime + hr.spec.num * 1.7) % 5.5;
-          if (pc < 1.3) { handRX = -0.05; handRY = 1.74 + Math.sin(pc * 10) * 0.05; handRZ = 0.54; jk.actionLabel = '首筋なだめ'; } else jk.actionLabel = '待機';
-        } else if (isTrot) {
-          var rs = Math.max(0, Math.sin(p * 2)); targetLean = 0.28 + rs * 0.05; seatHeight = 1.67 + rs * 0.09; stirrupY = 1.12; stirrupZ = 0.12;
-          handLY = 1.73 + rs * 0.02; handLZ = 0.46; handRY = handLY; handRZ = 0.46; jk.actionLabel = '軽速歩';
-        } else if (isGateWait) {
-          lateralLean = 0; lateralShiftX = 0;
-          if (st.gateTimer < 1.3) {
-            targetLean = 0.22; seatHeight = 1.68; stirrupY = 1.14; stirrupZ = 0.12; handLY = 1.72; handLZ = 0.45;
-            handRX = -0.04; handRY = 1.74 + Math.sin(simTime * 9.5 + hr.spec.num) * 0.05; handRZ = 0.56; jk.actionLabel = 'ゲートなだめ';
+            lg.knee.rotation.x = isH ? -bend * 0.58 : bend * 0.74;
+            lg.fetlock.rotation.x = isH ? bend * 0.25 : -bend * 0.20;
           } else {
-            var rT = smoothstep(1.3, 1.8, st.gateTimer);
-            targetLean = lerp(0.22, 0.82, rT); seatHeight = lerp(1.68, 1.76, rT); stirrupY = lerp(1.14, 1.28, rT);
-            handLY = 1.72; handLZ = lerp(0.45, 0.56, rT); handRY = 1.72; handRZ = handLZ; jk.actionLabel = '発走スタンバイ'; jk.actionHot = true;
-          }
-        } else if (st.mode === 'gate') {
-          var sL = Math.max(0, st.gateTimer - hr.gateReaction); stirrupY = 1.28;
-          if (sL < 0.22) {
-            var gS = Math.sin((sL / 0.22) * Math.PI); targetLean = 0.82 - gS * 0.36; seatHeight = 1.76 + gS * 0.04;
-            handLY = 1.74; handLZ = 0.50; handRY = 1.74; handRZ = 0.50; jk.actionLabel = '発走G反動'; jk.actionHot = true;
-          } else {
-            var dT = 1.0 - smoothstep(0.6, 2.6, sL); targetDrive = dT * 0.72; targetLean = lerp(0.76 + sd.leanOff, 1.04, dT);
-            seatHeight = lerp(1.78 + sd.seatOff, 1.74, dT); var dp = Math.sin(p) * 0.10 * targetDrive * sd.armAmp;
-            handLY = 1.70; handLZ = 0.56 + dp; handRY = 1.70; handRZ = 0.56 + dp; jk.actionLabel = dT > 0.25 ? 'スタートダッシュ' : '馬なり'; jk.actionHot = dT > 0.25;
-          }
-        } else if (isHurdle) {
-          var dxH2 = hr.s - (TRACK.halfS + TRACK.hurdleX); stirrupY = 1.28;
-          if (dxH2 > -3.6 && dxH2 < 3.4) {
-            var cr = Math.sin(clamp((dxH2 + 3.6) / 7.0, 0, 1) * Math.PI);
-            targetLean = lerp(0.76, 1.18, cr); seatHeight = 1.78 - cr * 0.05; handLY = 1.72; handLZ = 0.56 + cr * 0.12; handRY = 1.72; handRZ = handLZ;
-            jk.actionLabel = '障害飛越'; jk.actionHot = true;
-          } else if (dxH2 >= 3.4 && dxH2 < 7.2) {
-            var lT = 1.0 - smoothstep(3.4, 7.2, dxH2); targetLean = lerp(0.76, 0.26, lT); seatHeight = 1.74; handLY = 1.74; handLZ = 0.48; handRY = 1.74; handRZ = 0.48;
-            jk.actionLabel = '着地バランス';
-          } else { targetLean = 0.76 + sd.leanOff; seatHeight = 1.78 + sd.seatOff - bodyBob * sd.bobScale; handLY = 1.72; handLZ = 0.54; handRY = 1.72; handRZ = 0.54; }
-        } else if (st.mode === 'parallel') {
-          targetLean = 0.76 + sd.leanOff; seatHeight = 1.78 + sd.seatOff - bodyBob * sd.bobScale; stirrupY = 1.28;
-          handLY = 1.72; handLZ = 0.54; handRY = 1.72; handRZ = 0.54; jk.actionLabel = jk.glanceTimer > 0.1 ? 'ライバルチラ見' : '馬なり';
-        } else {
-          if (hr.finished) {
-            var postT = Math.max(0, simTime - hr.finishTime); lateralLean = 0; lateralShiftX = 0;
-            if (hr.finishRank === 1 && postT < 1.85) {
-              var pmT = smoothstep(0, 0.25, postT) * (1 - smoothstep(1.55, 1.85, postT));
-              targetLean = lerp(0.70, 0.22, pmT); seatHeight = lerp(1.74, 1.78, pmT); stirrupY = lerp(1.26, 1.14, pmT);
-              handLY = 1.74; handLZ = 0.48; handRX = lerp(-0.14, -0.32, pmT); handRY = lerp(1.74, 2.38, pmT) + Math.sin(postT * 11) * 0.05 * pmT; handRZ = lerp(0.48, 0.24, pmT);
-              whipDirX = -0.25; whipDirY = 0.95; whipDirZ = 0.15; jk.actionLabel = '🏆 ガッツポーズ！'; jk.actionHot = true;
-            } else {
-              var cT = smoothstep(0, 0.6, postT); targetLean = lerp(0.65, 0.28, cT); seatHeight = lerp(1.74, 1.67, cT); stirrupY = lerp(1.26, 1.10, cT);
-              handLY = 1.72; handLZ = 0.46; handRX = -0.05; handRY = 1.72 + Math.sin(simTime * 8.5 + hr.spec.num) * 0.05; handRZ = 0.56; jk.actionLabel = '首筋を労う';
-            }
-          } else if (remM > 260) {
-            targetLean = 0.76 + sd.leanOff; seatHeight = 1.78 + sd.seatOff - bodyBob * sd.bobScale; stirrupY = 1.28;
-            handLY = 1.72; handLZ = 0.54; handRY = 1.72; handRZ = 0.54; jk.actionLabel = jk.glanceTimer > 0.1 ? '後方チラ見' : '馬なり';
-          } else if (remM > 185) {
-            var s2 = smoothstep(260, 185, remM), pw2 = calcDrivePush(hr.phase);
-            targetDrive = 0.32 + s2 * 0.28; targetLean = lerp(0.82, 1.12, s2) + sd.leanOff + Math.max(0, pw2) * 0.06 * targetDrive;
-            seatHeight = lerp(1.77, 1.72, s2) + sd.seatOff - bodyBob * sd.bobScale * 0.7; seatZ = lerp(0.02, 0.07, s2) + Math.max(0, pw2) * 0.04 * targetDrive;
-            stirrupY = 1.28; var p2 = pw2 * 0.14 * targetDrive * sd.armAmp;
-            handLY = 1.70 - Math.max(0, pw2) * 0.03 * targetDrive; handLZ = 0.58 + p2;
-            if (remM < 240 && remM > 205) { handRX = -0.18; handRY = 1.76; handRZ = 0.64; whipDirX = 0.12; whipDirY = 0.22; whipDirZ = 0.95; jk.actionLabel = '見せムチ'; jk.actionHot = true; }
-            else { handRY = handLY; handRZ = 0.58 + p2; jk.actionLabel = '押す'; }
-          } else if (remM > 100) {
-            var s3 = smoothstep(185, 110, remM), pw3 = calcDrivePush(hr.phase), fd3 = Math.max(0, pw3);
-            targetDrive = 0.75 + s3 * 0.20; targetLean = lerp(1.22, 1.35, s3) + sd.leanOff * 0.7 + fd3 * 0.09 * targetDrive;
-            seatHeight = lerp(1.71, 1.67, s3) + sd.seatOff * 0.6 + Math.sin(p - 0.3) * sd.hipPump * targetDrive;
-            seatZ = lerp(0.08, 0.13, s3) + fd3 * 0.065 * targetDrive; stirrupY = 1.29; stirrupZ = 0.17;
-            var p3 = pw3 * 0.20 * targetDrive * sd.armAmp, wsR = Math.sin(simTime * 14.5 + hr.spec.num);
-            handLX = 0.14; handLY = 1.68 - fd3 * 0.05; handLZ = 0.62 + p3;
-            handRX = -0.16; handRY = 1.70 + wsR * 0.06; handRZ = 0.56 + p3 * 0.45;
-            whipDirX = -0.25; whipDirY = 0.30 + wsR * 0.65; whipDirZ = -0.75;
-            jk.actionLabel = jk.glanceTimer > 0.1 ? 'ライバルチラ見' : '本気追い'; jk.actionHot = true;
-          } else {
-            var pw4 = calcDrivePush(hr.phase), fd4 = Math.max(0, pw4);
-            targetDrive = 1.0; targetLean = 1.36 + sd.leanOff * 0.6 + fd4 * 0.11;
-            seatHeight = 1.66 + sd.seatOff * 0.5 + Math.sin(p - 0.35) * (sd.hipPump * 1.25); seatZ = 0.14 + fd4 * 0.085;
-            stirrupY = 1.30; stirrupZ = 0.18; var p4 = pw4 * 0.24 * sd.armAmp;
-            if (remM > 88) {
-              var sw = smoothstep(100, 94, remM), crx = Math.sin(clamp((100 - remM) / 12, 0, 1) * Math.PI);
-              handLX = lerp(0.14, 0.02, crx); handLY = 1.69; handLZ = 0.60; handRX = lerp(-0.14, -0.02, crx); handRY = 1.69; handRZ = 0.60;
-              if (sw >= 0.5 && jk.whipHand === 'R') jk.whipHand = 'L';
-              whipDirX = 0; whipDirY = 0.6; whipDirZ = 0.6; jk.actionLabel = 'ムチ持ち替え'; jk.actionHot = true;
-            } else {
-              if (jk.whipHand === 'R') jk.whipHand = 'L';
-              var wsL = Math.sin(simTime * 16.0 + hr.spec.num);
-              handRX = -0.14; handRY = 1.67 - fd4 * 0.06; handRZ = 0.64 + p4;
-              handLX = 0.16; handLY = 1.69 + wsL * 0.06; handLZ = 0.58 + p4 * 0.45;
-              whipDirX = 0.25; whipDirY = 0.32 + wsL * 0.68; whipDirZ = -0.75; jk.actionLabel = '🔥 ハード追い'; jk.actionHot = true;
-            }
+            lg.hip.rotation.x = 0; lg.knee.rotation.x = 0; lg.fetlock.rotation.x = 0;
           }
         }
 
-        if (Math.abs(laneVel) > 0.15 && !hr.finished) { handLZ -= laneVel * 0.02; handRZ += laneVel * 0.02; }
-        jk.driveLevel = lerp(jk.driveLevel, targetDrive, clamp(dt * 6.5, 0, 1));
-        jk.curLatX = lerp(jk.curLatX, lateralShiftX, clamp(dt * 7.0, 0, 1));
-        jk.curLatLean = lerp(jk.curLatLean, lateralLean, clamp(dt * 7.0, 0, 1));
-        jk.curLean = lerp(jk.curLean, targetLean, clamp(dt * 10.0, 0, 1));
-        jk.curSeatY = lerp(jk.curSeatY, seatHeight, clamp(dt * 10.0, 0, 1));
-        jk.curSeatZ = lerp(jk.curSeatZ, seatZ, clamp(dt * 10.0, 0, 1));
-
-        jp.seatY = jk.curSeatY; jp.seatZ = jk.curSeatZ; jp.lateralShiftX = jk.curLatX; jp.lateralLean = jk.curLatLean;
-        jp.torsoPitch = jk.curLean; jp.torsoYaw = torsoYaw;
-        jp.headPitch = -jk.curLean * lerp(0.68, 0.88, smoothstep(0.85, 1.40, jk.curLean));
-        jp.headYaw = headYaw; jp.headRoll = headRoll; jp.stirrupY = stirrupY; jp.stirrupZ = stirrupZ;
-        jp.handL.set(handLX + jk.curLatX, handLY, handLZ); jp.handR.set(handRX + jk.curLatX, handRY, handRZ);
-        jp.whipDir.set(whipDirX, whipDirY, whipDirZ); jp.lowerPitch = lowerPitch;
-        rt.jockeySystem.updateJockey(hIdx, hr, jp);
-      }
-      rt.jockeySystem.commit();
-
-      if (!st.paused && heroHorse.speed > 4.0) {
-        st.hoofTimer += dt * (heroHorse.speed / 12.0);
-        if (st.hoofTimer >= 0.24) { st.hoofTimer = 0; if (ctx.audio.playHoof) ctx.audio.playHoof('race', 1.0); }
-      }
-
-      if (st.mode === 'spurt') {
-        var anyFin = horses.some(function (x) { return x.finished; });
-        if (anyFin) {
-          var bd = st.board;
-          if (!bd.active) { bd.active = true; bd.finishClock = 0; bd.shown = false; bd.confirmed = false; }
-          bd.finishClock += dt;
-
-          if (!bd.shown && bd.finishClock >= 1.2) {
-            bd.shown = true;
-            document.getElementById('rc-quick').style.display = 'none';
-            var sorted = horses.slice().sort(function (a, b) {
-              var ta = a.finished ? a.finishTime : (simTime + (GOAL_S - a.s) / Math.max(a.speed, 1));
-              var tb = b.finished ? b.finishTime : (simTime + (GOAL_S - b.s) / Math.max(b.speed, 1));
-              return ta - tb;
-            });
-            var t0 = sorted[0].finished ? sorted[0].finishTime : simTime, rows = [], firstClose = false, heroRank = 5;
-            for (var k = 0; k < sorted.length; k++) {
-              var hh = sorted[k], th = hh.finished ? hh.finishTime : (simTime + (GOAL_S - hh.s) / Math.max(hh.speed, 1));
-              var mg = (k === 0) ? { text: '1着', close: false } : formatMargin(Math.max(0, th - t0));
-              if (k === 1 && mg.close) firstClose = true;
-              if (hh.spec.hero) heroRank = k + 1;
-              rows.push({ num: hh.spec.num, name: hh.spec.name, numBg: hh.spec.numBg, numFg: hh.spec.numFg, gap: mg.text, isClose: mg.close, hero: hh.spec.hero });
-            }
-            bd.rows = rows; bd.photoNeeded = firstClose; bd.heroRank = heroRank;
-            document.getElementById('rc-board').classList.add('show');
-            if (firstClose) {
-              document.getElementById('rc-lphoto').className = 'rc-lamp lit-orange';
-              document.getElementById('rc-lconf').className = 'rc-lamp';
-              document.getElementById('rc-bsub').textContent = '写真判定中...（1-2着 接戦）';
-              renderBoardRowsDOM(rows, true); rt.draw3DBoard('写真判定中', rows, false, true);
-            } else {
-              bd.confirmed = true;
-              document.getElementById('rc-lphoto').className = 'rc-lamp';
-              document.getElementById('rc-lconf').className = 'rc-lamp lit-red';
-              var settleMsg = rt.settleOfficialRace(heroRank);
-              document.getElementById('rc-bsub').textContent = settleMsg || ('【確定】 1着 #' + rows[0].num + ' ' + rows[0].name);
-              renderBoardRowsDOM(rows, false); rt.draw3DBoard('確定', rows, true, false);
-              if (ctx.audio.playConfirmChime) ctx.audio.playConfirmChime();
-            }
-          }
-          if (bd.shown && bd.photoNeeded && !bd.confirmed && bd.finishClock >= 2.6) {
-            bd.confirmed = true;
-            document.getElementById('rc-lphoto').className = 'rc-lamp';
-            document.getElementById('rc-lconf').className = 'rc-lamp lit-red';
-            var settleMsg2 = rt.settleOfficialRace(bd.heroRank);
-            document.getElementById('rc-bsub').textContent = settleMsg2 || ('【確定】 1-2着 ' + bd.rows[1].gap + '差の激戦！');
-            renderBoardRowsDOM(bd.rows, false); rt.draw3DBoard('確定', bd.rows, true, false);
-            if (ctx.audio.playConfirmChime) ctx.audio.playConfirmChime();
+        if (isNap) {
+          h.zzzTimer -= dt;
+          if (h.zzzTimer <= 0) { h.zzzTimer = 2.8; rt.spawnFX('zzz', h.x, rig.root.position.y + 1.1, h.z, 1); }
+        }
+        if (TIMES[timeIdx].key === 'morning' || SEASONS[seasonIdx].key === 'winter') {
+          h.breathTimer -= dt;
+          if (h.breathTimer <= 0) {
+            h.breathTimer = 2.6 + Math.random() * 1.8;
+            rt.spawnFX('breath', h.x + Math.sin(h.yaw) * 1.1 * h.scale, rig.root.position.y + 1.55 * h.scale, h.z + Math.cos(h.yaw) * 1.1 * h.scale, 1);
           }
         }
       }
 
-      var minS = 1e9, maxS = -1e9;
-      for (var mi = 0; mi < horses.length; mi++) { if (horses[mi].s < minS) minS = horses[mi].s; if (horses[mi].s > maxS) maxS = horses[mi].s; }
-      var packSpread = clamp(maxS - minS, 0, 24);
-      var closeF = (st.mode === 'spurt' || st.mode === 'parallel') ? (1 - smoothstep(0.5, 6.0, leadHorse.s - second.s)) * 0.22 : 0;
-      rt.focusTarget.set(lerp(leadHorse.rig.root.position.x, second.rig.root.position.x, closeF), 1.42, lerp(leadHorse.rig.root.position.z, second.rig.root.position.z, closeF));
-
-      var targetFov = 41, smoothRate = 3.4;
-      if (st.mode === 'gate') {
-        var lB = (st.gateState === 'closed') ? 0 : smoothstep(0.2, 2.2, st.gateTimer);
-        rt.droneCornerPos.set(TRACK.gateX + 16.5, 10.2, TRACK.radius + 15.5);
-        rt.droneStraightPos.set(rt.focusTarget.x + 12.0, 10.5, TRACK.radius + 20.0 + packSpread * 0.45);
-        rt.camTargetPos.lerpVectors(rt.droneCornerPos, rt.droneStraightPos, lB);
-        rt.camTargetLook.set(lerp(TRACK.gateX + 0.5, rt.focusTarget.x + 2.2, lB), lerp(1.8, 1.42, lB), lerp(TRACK.radius, rt.focusTarget.z, lB));
-        targetFov = lerp(40, 42, lB); smoothRate = 3.0;
-      } else if (st.mode === 'spurt' || st.mode === 'parallel') {
-        var lInfo = sampleTrack(leadHorse.s, 0, null);
-        var sB = smoothstep(-32, 24, leadHorse.s), gB = (st.mode === 'spurt') ? smoothstep(10, GOAL_S, leadHorse.s) : 0.35;
-        var cIn = 20.5 + packSpread * 0.38;
-        rt.droneCornerPos.set(rt.focusTarget.x + lInfo.tx * 12.5 - lInfo.nx * cIn, lerp(14.5, 12.2, smoothstep(SPURT_START_S, 0, leadHorse.s)), rt.focusTarget.z + lInfo.tz * 12.5 - lInfo.nz * cIn);
-        var sOut = lerp(21.5, 27.5, gB) + packSpread * 0.65, sFwd = lerp(12.0, 8.5, gB);
-        var sCamX = (st.mode === 'spurt') ? clamp(rt.focusTarget.x + sFwd, -92, TRACK.goalX + 16.0) : (rt.focusTarget.x + lInfo.tx * sFwd);
-        rt.droneStraightPos.set(sCamX, lerp(12.2, 9.8, gB), (st.mode === 'spurt') ? (TRACK.radius + sOut) : (rt.focusTarget.z + lInfo.nz * sOut));
-        rt.camTargetPos.lerpVectors(rt.droneCornerPos, rt.droneStraightPos, sB);
-        rt.camTargetLook.set(rt.focusTarget.x + lInfo.tx * lerp(2.8, 1.8, sB), 1.45, rt.focusTarget.z + lInfo.tz * lerp(2.8, 1.8, sB));
-        targetFov = lerp(40, 44, gB); smoothRate = 3.2;
-      } else if (st.mode === 'hurdle') {
-        rt.camTargetPos.set(rt.focusTarget.x + 10.5, 8.2, TRACK.radius + 16.5);
-        rt.camTargetLook.set(rt.focusTarget.x + 1.8, 1.55, rt.focusTarget.z); targetFov = 40;
-      } else {
-        var iS = sampleTrack(leadHorse.s, 0, null);
-        rt.camTargetPos.set(rt.focusTarget.x + iS.tx * 6.5 + iS.nx * 9.2, 5.0, rt.focusTarget.z + iS.tz * 6.5 + iS.nz * 9.2);
-        rt.camTargetLook.set(rt.focusTarget.x + iS.tx * 0.6, 1.50, rt.focusTarget.z + iS.tz * 0.6); targetFov = 38;
-      }
-
-      if (st.snapCamera) {
-        ctx.camera.position.copy(rt.camTargetPos); rt.camCurrentLook.copy(rt.camTargetLook);
-        ctx.camera.fov = targetFov; ctx.camera.updateProjectionMatrix(); st.snapCamera = false;
-      } else {
-        var sm = 1 - Math.exp(-smoothRate * rawDt);
-        ctx.camera.position.lerp(rt.camTargetPos, sm); rt.camCurrentLook.lerp(rt.camTargetLook, sm);
-        ctx.camera.fov = lerp(ctx.camera.fov, targetFov, sm); ctx.camera.updateProjectionMatrix();
-      }
-      ctx.camera.lookAt(rt.camCurrentLook);
-      rt.standRoofMat.opacity = (ctx.camera.position.z > 72.0) ? 0.14 : 1.0;
-
-      var sDef = SEASONS[rt.getSeasonIdx()], pArr = rt.pGeo.attributes.position.array;
-      for (var pi3 = 0; pi3 < rt.pSeeds.length; pi3++) {
-        var ix = pi3 * 3;
-        pArr[ix] += Math.sin(simTime * 1.4 + rt.pSeeds[pi3]) * sDef.pDrift * dt;
-        pArr[ix + 1] -= sDef.pFall * dt;
-        pArr[ix + 2] += Math.cos(simTime * 1.1 + rt.pSeeds[pi3]) * sDef.pDrift * 0.6 * dt;
-        if (pArr[ix + 1] < 0.2) {
-          pArr[ix] = rt.focusTarget.x + (Math.random() - 0.5) * 48;
-          pArr[ix + 1] = 13 + Math.random() * 5;
-          pArr[ix + 2] = rt.focusTarget.z + (Math.random() - 0.5) * 48;
+      dog.brushTimer = Math.max(0, dog.brushTimer - dt);
+      dog.lookTimer = Math.max(0, dog.lookTimer - dt);
+      dog.hopTimer = Math.max(0, dog.hopTimer - dt);
+      if (dog.brushTimer <= 0 && dog.lookTimer <= 0) {
+        dog.stateTimer -= dt;
+        if (dog.stateTimer <= 0) {
+          var rd0 = Math.random();
+          if (ball.active && rd0 < 0.45) { dog.state = 'BALL'; dog.stateTimer = 7.5; }
+          else if (rd0 < 0.45) { dog.state = 'CHASE_FOAL'; dog.stateTimer = 7.0; }
+          else if (rd0 < 0.75) { dog.state = 'LIE_BY'; dog.stateTimer = 8.0; }
+          else { dog.state = 'SIT'; dog.stateTimer = 5.5; }
         }
       }
-      rt.pGeo.attributes.position.needsUpdate = true;
+      if (dog.state === 'CHASE_FOAL') { dog.targetX = horses[1].x + 1.8; dog.targetZ = horses[1].z + 1.6; }
+      else if (dog.state === 'LIE_BY') { dog.targetX = horses[2].x + 2.0; dog.targetZ = horses[2].z + 1.4; }
+      else if (dog.state === 'BALL' && ball.active) { dog.targetX = ball.x; dog.targetZ = ball.z; }
 
-      var dEl = document.getElementById('rc-dist');
-      if (st.mode === 'spurt') {
-        var rm = Math.max(0, Math.round((GOAL_S - leadHorse.s) * DIST_SCALE));
-        dEl.textContent = rm <= 0 ? 'GOAL' : ((leadHorse.s < -4 ? '4角 / 残 ' : '直線 / 残 ') + rm + 'm');
-        var cLvl = (leadHorse.s > -10 && leadHorse.s < GOAL_S + 20) ? smoothstep(-10, GOAL_S - 10, leadHorse.s) * (1 - smoothstep(GOAL_S + 5, GOAL_S + 25, leadHorse.s)) : 0;
-        if (ctx.audio.setCrowdLevel) ctx.audio.setCrowdLevel(st.paused ? 0 : cLvl);
-      } else {
-        dEl.textContent = '残 ---';
-        if (ctx.audio.setCrowdLevel) ctx.audio.setCrowdLevel(0);
+      var ddx = dog.targetX - dog.x, ddz = dog.targetZ - dog.z, dDist = Math.hypot(ddx, ddz);
+      var dSpd = 0, dMove = false;
+      if (dog.brushTimer > 0 || dog.lookTimer > 0) {
+        if (dog.lookTimer > 0) dog.yaw = lerpAngle(dog.yaw, Math.atan2(ctx.camera.position.x - dog.x, ctx.camera.position.z - dog.z), clamp(dt * 6, 0, 1));
+      } else if (dog.state === 'CHASE_FOAL' || dog.state === 'BALL' || dog.state === 'APPROACH') {
+        if (dDist > 1.3) { dMove = true; dSpd = 5.0; }
+        else if (dog.state === 'APPROACH') { dog.state = 'SIT'; dog.lookTimer = 4.5; dog.stateTimer = 5.0; if (ctx.audio.playBark) ctx.audio.playBark(); }
+      } else if (dog.state === 'LIE_BY') {
+        if (dDist > 1.2) { dMove = true; dSpd = 3.2; }
       }
-      document.getElementById('rc-spd').textContent = (leadHorse.speed * 3.6).toFixed(1);
-      document.getElementById('rc-lead').textContent = '#' + leadHorse.spec.num;
-      var jkEl = document.getElementById('rc-jk');
-      jkEl.textContent = leadHorse.jockey.actionLabel;
-      jkEl.className = leadHorse.jockey.actionHot ? 'rc-jtag hot' : 'rc-jtag';
+      dog.speed = lerp(dog.speed, dSpd, clamp(dt * 6, 0, 1));
+      if (dMove && dDist > 0.05) dog.yaw = lerpAngle(dog.yaw, Math.atan2(ddx, ddz), clamp(dt * 5.5, 0, 1));
+      dog.x += Math.sin(dog.yaw) * dog.speed * dt;
+      dog.z += Math.cos(dog.yaw) * dog.speed * dt;
+      var drd = Math.hypot(dog.x, dog.z);
+      if (drd > PADDOCK_R - 1.8) { dog.x *= (PADDOCK_R - 1.8) / drd; dog.z *= (PADDOCK_R - 1.8) / drd; }
+
+      dog.rig.root.position.set(dog.x, getTerrainY(dog.x, dog.z) + (dog.hopTimer > 0 ? Math.abs(Math.sin(simTime * 14)) * 0.28 : 0), dog.z);
+      dog.rig.root.rotation.y = dog.yaw;
+
+      var dLie = (dog.state === 'LIE_BY' && dog.speed < 0.3);
+      var dSit = (dog.state === 'SIT' || dog.lookTimer > 0) && dog.speed < 0.3;
+      var dMov = dog.speed > 0.3;
+      dog.phase = (dog.phase + dt * (dMov ? dog.speed * 1.1 : 1.0)) % 1.0;
+      dog.curY = lerp(dog.curY, dLie ? -0.20 : (dSit ? -0.07 : 0), clamp(dt * 6, 0, 1));
+      dog.curP = lerp(dog.curP, dSit ? -0.38 : 0, clamp(dt * 6, 0, 1));
+      dog.rig.body.position.y = dog.curY; dog.rig.body.rotation.x = dog.curP;
+
+      for (var dli = 0; dli < 4; dli++) {
+        var dk = legKeys[dli], dlg = dog.rig.legs[dk], disH = (dk === 'HL' || dk === 'HR');
+        if (dLie) { dlg.hip.rotation.x = disH ? -1.2 : 1.1; dlg.knee.rotation.x = -0.8; }
+        else if (dSit) { dlg.hip.rotation.x = disH ? -1.1 : 0.3; dlg.knee.rotation.x = disH ? -1.0 : 0; }
+        else if (dMov) {
+          var dlp = ((dog.phase + legOff[dk]) % 1) * Math.PI * 2;
+          dlg.hip.rotation.x = Math.sin(dlp) * 0.62; dlg.knee.rotation.x = Math.max(0, -Math.cos(dlp)) * (disH ? -0.6 : 0.7);
+        } else { dlg.hip.rotation.x = 0; dlg.knee.rotation.x = 0; }
+      }
+      dog.curHR = lerp(dog.curHR, (dSit || dog.lookTimer > 0) ? Math.sin(simTime * 1.6) * 0.26 : 0, clamp(dt * 5, 0, 1));
+      dog.rig.head.rotation.set(dSit ? 0.35 : 0.05, 0, dog.curHR);
+      dog.rig.tail.rotation.z = Math.sin(simTime * (dLie ? 2.5 : 14.0)) * (dLie ? 0.14 : 0.48);
+
+      cat.brushTimer = Math.max(0, cat.brushTimer - dt);
+      cat.lookTimer = Math.max(0, cat.lookTimer - dt);
+      cat.blinkTimer -= dt;
+      if (cat.blinkTimer <= -0.18) cat.blinkTimer = 2.8 + Math.random() * 3.5;
+      cat.rig.eyeGoldMat.emissiveIntensity = TIMES[timeIdx].night ? 0.95 : 0.25;
+
+      if (cat.brushTimer <= 0 && cat.lookTimer <= 0) {
+        cat.stateTimer -= dt;
+        if (cat.stateTimer <= 0) {
+          var rc0 = Math.random();
+          if (ball.active && rc0 < 0.32) { cat.state = 'BALL_BAT'; cat.onHay = false; cat.stateTimer = 7.0; }
+          else if (rc0 < 0.28) { cat.state = 'HAY_PERCH'; cat.targetX = HAY_POS.x; cat.targetZ = HAY_POS.z; cat.stateTimer = 10.0; }
+          else if (rc0 < 0.52) { cat.state = 'LOAF'; cat.onHay = false; cat.stateTimer = 9.0; }
+          else if (rc0 < 0.68) { cat.state = 'GROOM'; cat.stateTimer = 5.5; }
+          else if (rc0 < 0.80) { cat.state = 'STRETCH'; cat.stateTimer = 3.8; }
+          else {
+            var ca = Math.random() * 6.28, cd = 3.5 + Math.random() * 13;
+            cat.state = 'STROLL'; cat.onHay = false; cat.targetX = Math.cos(ca) * cd; cat.targetZ = Math.sin(ca) * cd; cat.stateTimer = 7.5;
+          }
+        }
+      }
+      if (cat.state === 'BALL_BAT' && ball.active) { cat.targetX = ball.x; cat.targetZ = ball.z; }
+
+      var cdx = cat.targetX - cat.x, cdz = cat.targetZ - cat.z, cDist = Math.hypot(cdx, cdz);
+      var cSpd = 0, cMove = false, cArr = false;
+      if (cat.brushTimer > 0 || cat.lookTimer > 0) {
+        if (cat.lookTimer > 0) cat.yaw = lerpAngle(cat.yaw, Math.atan2(ctx.camera.position.x - cat.x, ctx.camera.position.z - cat.z), clamp(dt * 5.5, 0, 1));
+      } else if (cat.state === 'HAY_PERCH') {
+        if (cDist > 0.35) { cMove = true; cSpd = 2.4; } else { cArr = true; cat.onHay = true; }
+      } else if (cat.state === 'STROLL') {
+        if (cDist > 0.5) { cMove = true; cSpd = 1.9; } else { cat.state = 'LOAF'; cat.stateTimer = 8.0; }
+      } else if (cat.state === 'APPROACH') {
+        if (cDist > 1.3) { cMove = true; cSpd = 3.2; cat.onHay = false; }
+        else { cat.state = 'SIT'; cat.lookTimer = 4.5; cat.stateTimer = 5.5; if (ctx.audio.playMeow) ctx.audio.playMeow(); }
+      } else if (cat.state === 'BALL_BAT') {
+        if (!ball.active) { cat.state = 'LOAF'; cat.stateTimer = 6.0; }
+        else if (cDist > 1.15) { cMove = true; cSpd = 3.4; cat.onHay = false; }
+        else { cArr = true; cat.yaw = lerpAngle(cat.yaw, Math.atan2(cdx, cdz), clamp(dt * 7, 0, 1)); }
+      }
+      cat.speed = lerp(cat.speed, cSpd, clamp(dt * 5.5, 0, 1));
+      if (cMove && cDist > 0.05) cat.yaw = lerpAngle(cat.yaw, Math.atan2(cdx, cdz), clamp(dt * 5.0, 0, 1));
+      cat.x += Math.sin(cat.yaw) * cat.speed * dt;
+      cat.z += Math.cos(cat.yaw) * cat.speed * dt;
+      var crc = Math.hypot(cat.x, cat.z);
+      if (crc > PADDOCK_R - 2.0) { cat.x *= (PADDOCK_R - 2.0) / crc; cat.z *= (PADDOCK_R - 2.0) / crc; }
+
+      cat.curWorldY = lerp(cat.curWorldY, cat.onHay ? rt.HAY_TOP_Y : getTerrainY(cat.x, cat.z), clamp(dt * 6.5, 0, 1));
+      cat.rig.root.position.set(cat.x, cat.curWorldY, cat.z);
+      cat.rig.root.rotation.y = cat.yaw;
+
+      var cLoaf = (cat.state === 'LOAF' || (cat.state === 'HAY_PERCH' && cArr)) && cat.brushTimer <= 0 && cat.lookTimer <= 0;
+      var cGroom = (cat.state === 'GROOM' || cat.state === 'IGNORE') && cat.brushTimer <= 0 && cat.lookTimer <= 0;
+      var cStretch = (cat.state === 'STRETCH') && cat.brushTimer <= 0 && cat.lookTimer <= 0;
+      var cSit = (cat.state === 'SIT' || cat.lookTimer > 0 || cGroom) && cat.speed < 0.3;
+      var cBat = (cat.state === 'BALL_BAT' && cArr);
+      var cMov = cat.speed > 0.25;
+
+      cat.phase = (cat.phase + dt * (cMov ? cat.speed * 1.15 : 1.0)) % 1.0;
+      cat.curY = lerp(cat.curY, cLoaf ? -0.14 : (cStretch ? -0.05 : (cSit ? -0.04 : 0)), clamp(dt * 6, 0, 1));
+      cat.curP = lerp(cat.curP, cStretch ? 0.42 : (cSit ? -0.36 : (cat.brushTimer > 0 ? -0.12 : 0)), clamp(dt * 6, 0, 1));
+      cat.rig.body.position.y = cat.curY; cat.rig.body.rotation.x = cat.curP;
+
+      for (var cli = 0; cli < 4; cli++) {
+        var ck = legKeys[cli], clg = cat.rig.legs[ck], cisH = (ck === 'HL' || ck === 'HR');
+        if (cLoaf) { clg.hip.rotation.x = cisH ? -1.35 : 1.25; clg.knee.rotation.x = -1.15; }
+        else if (cStretch) { clg.hip.rotation.x = cisH ? -0.25 : 1.05; clg.knee.rotation.x = cisH ? 0.1 : -0.2; }
+        else if (cGroom && ck === 'FL') { clg.hip.rotation.x = -1.15 + Math.sin(simTime * 7.5) * 0.28; clg.knee.rotation.x = -0.9; }
+        else if (cBat && ck === 'FL') { clg.hip.rotation.x = -0.95 + Math.sin(simTime * 14.0) * 0.55; clg.knee.rotation.x = -0.3; }
+        else if (cSit) { clg.hip.rotation.x = cisH ? -1.05 : 0.28; clg.knee.rotation.x = cisH ? -1.0 : 0; }
+        else if (cMov) {
+          var clp = ((cat.phase + legOff[ck]) % 1) * Math.PI * 2;
+          clg.hip.rotation.x = Math.sin(clp) * 0.52; clg.knee.rotation.x = Math.max(0, -Math.cos(clp)) * (cisH ? -0.55 : 0.6);
+        } else { clg.hip.rotation.x = 0; clg.knee.rotation.x = 0; }
+      }
+      cat.curHR = lerp(cat.curHR, (cSit || cat.lookTimer > 0) ? Math.sin(simTime * 1.4) * 0.22 : (cGroom ? 0.25 : 0), clamp(dt * 5, 0, 1));
+      cat.rig.head.rotation.set(cSit ? 0.34 : (cStretch ? -0.45 : (cGroom ? 0.42 : 0.04)), 0, cat.curHR);
+      var blinkSc = (cat.blinkTimer < 0 || cat.brushTimer > 0 || (cLoaf && Math.sin(simTime * 0.7) > 0.6)) ? 0.15 : 1.0;
+      cat.rig.eyes[0].scale.y = blinkSc; cat.rig.eyes[1].scale.y = blinkSc;
+
+      var happyT = (cat.brushTimer > 0 || cat.state === 'HAPPY' || cat.state === 'APPROACH' || cStretch);
+      var tSway = Math.sin(simTime * (cLoaf ? 1.8 : 4.2)) * (cLoaf ? 0.28 : 0.18);
+      cat.rig.tail1.rotation.set(happyT ? -0.15 : -0.75, 0, tSway);
+      cat.rig.tail2.rotation.set(happyT ? 0.25 : -0.25, 0, tSway * 1.3);
+      cat.rig.tail3.rotation.set(happyT ? 0.55 : 0.10, 0, tSway * 1.6);
+      if (cLoaf) {
+        cat.zzzTimer -= dt;
+        if (cat.zzzTimer <= 0) { cat.zzzTimer = 3.2; rt.spawnFX('zzz', cat.x, cat.rig.root.position.y + 0.55, cat.z, 1); }
+      }
+
+      if (ball.active) {
+        ball.vy -= 12.0 * dt;
+        ball.x += ball.vx * dt; ball.y += ball.vy * dt; ball.z += ball.vz * dt;
+        var gy = getTerrainY(ball.x, ball.z) + 0.68;
+        if (ball.y < gy) { ball.y = gy; ball.vy = Math.abs(ball.vy) * 0.62; if (ball.vy < 0.4) ball.vy = 0; }
+        ball.vx *= Math.exp(-1.1 * dt); ball.vz *= Math.exp(-1.1 * dt);
+        var rb = Math.hypot(ball.x, ball.z);
+        if (rb > PADDOCK_R - 1.5) {
+          var nx = ball.x / rb, nz = ball.z / rb;
+          ball.x = nx * (PADDOCK_R - 1.5); ball.z = nz * (PADDOCK_R - 1.5);
+          ball.vx = -ball.vx * 0.7; ball.vz = -ball.vz * 0.7;
+        }
+        var fd = Math.hypot(ball.x - horses[1].x, ball.z - horses[1].z);
+        if (fd < 1.5 && fd > 0.01) {
+          ball.vx = ((ball.x - horses[1].x) / fd) * 6.5; ball.vz = ((ball.z - horses[1].z) / fd) * 6.5; ball.vy = 3.2;
+          horses[1].hopTimer = 0.7; if (ctx.audio.playBoing) ctx.audio.playBoing();
+        }
+        var dd = Math.hypot(ball.x - dog.x, ball.z - dog.z);
+        if (dd < 1.3 && dd > 0.01) {
+          ball.vx = ((ball.x - dog.x) / dd) * 5.8; ball.vz = ((ball.z - dog.z) / dd) * 5.8; ball.vy = 2.6;
+          dog.hopTimer = 0.6; if (ctx.audio.playBoing) ctx.audio.playBoing(); if (ctx.audio.playBark) ctx.audio.playBark();
+        }
+        var cbd = Math.hypot(ball.x - cat.x, ball.z - cat.z);
+        if (cbd < 1.25 && cbd > 0.01) {
+          ball.vx = ((ball.x - cat.x) / cbd) * 4.2; ball.vz = ((ball.z - cat.z) / cbd) * 4.2; ball.vy = 1.8;
+          if (ctx.audio.playBoing) ctx.audio.playBoing(); if (ctx.audio.playMeow) ctx.audio.playMeow();
+          rt.spawnFX('sparkle', cat.x, cat.rig.root.position.y + 0.5, cat.z, 2);
+        }
+        rt.ballMesh.position.set(ball.x, ball.y, ball.z);
+        rt.ballMesh.rotation.x += ball.vz * dt; rt.ballMesh.rotation.z -= ball.vx * dt;
+      }
+
+      if (rt.seasonPts.visible) {
+        var s = SEASONS[seasonIdx], pa = rt.pGeo.attributes.position.array;
+        for (var pi2 = 0; pi2 < rt.pSeed.length; pi2++) {
+          var idx3 = pi2 * 3;
+          pa[idx3] += Math.sin(simTime * 1.2 + rt.pSeed[pi2]) * s.pDrift * dt;
+          pa[idx3 + 1] -= s.pFall * dt;
+          if (pa[idx3 + 1] < 0.3) {
+            pa[idx3] = (Math.random() - 0.5) * 48; pa[idx3 + 1] = 13 + Math.random() * 4; pa[idx3 + 2] = (Math.random() - 0.5) * 48;
+          }
+        }
+        rt.pGeo.attributes.position.needsUpdate = true;
+      }
+
+      for (var fi2 = rt.fxList.length - 1; fi2 >= 0; fi2--) {
+        var fx = rt.fxList[fi2];
+        fx.life -= dt * 0.9; fx.vy -= fx.grav * dt;
+        fx.sp.position.x += fx.vx * dt; fx.sp.position.y += fx.vy * dt; fx.sp.position.z += fx.vz * dt;
+        fx.sp.material.opacity = clamp(fx.life, 0, 1);
+        if (fx.life <= 0) { ctx.scene.remove(fx.sp); rt.fxList.splice(fi2, 1); }
+      }
+
+      var selId = rt.getSelectedId();
+      var scEl = document.getElementById('pd-sc');
+      var cs = rt.camState;
+      if (selId === CAT_ID) {
+        cs.target.set(cat.x, cat.rig.root.position.y + 0.36, cat.z);
+        scEl.classList.add('show');
+        document.getElementById('pd-sc-name').textContent = '🐱 ' + cat.name;
+        document.getElementById('pd-sc-badge').textContent = cat.badge;
+        document.getElementById('pd-sc-act').textContent = cat.brushTimer > 0 ? '🪥 ゴロゴロうっとり中 ✨' : (C_LABELS[cat.state] || '気ままに過ごしてるよ');
+        document.getElementById('pd-bond').style.width = Math.round(cat.bond) + '%';
+        document.getElementById('pd-gloss').style.width = Math.round(cat.gloss) + '%';
+      } else if (selId === DOG_ID) {
+        cs.target.set(dog.x, dog.rig.root.position.y + 0.55, dog.z);
+        scEl.classList.add('show');
+        document.getElementById('pd-sc-name').textContent = '🐶 ' + dog.name;
+        document.getElementById('pd-sc-badge').textContent = dog.badge;
+        document.getElementById('pd-sc-act').textContent = dog.brushTimer > 0 ? '🪥 気持ちよさそうにうっとり ✨' : (D_LABELS[dog.state] || '元気に過ごしてるよ');
+        document.getElementById('pd-bond').style.width = Math.round(dog.bond) + '%';
+        document.getElementById('pd-gloss').style.width = Math.round(dog.gloss) + '%';
+      } else if (selId !== null && horses[selId]) {
+        var sh = horses[selId];
+        cs.target.set(sh.x, sh.rig.root.position.y + 1.3 * sh.scale, sh.z);
+        scEl.classList.add('show');
+        document.getElementById('pd-sc-name').textContent = '🐎 ' + sh.name;
+        document.getElementById('pd-sc-badge').textContent = sh.badge;
+        document.getElementById('pd-sc-act').textContent = sh.brushTimer > 0 ? '🪥 ブラッシングでうっとり ✨' : (H_LABELS[sh.state] || 'のんびり過ごしてるよ');
+        document.getElementById('pd-bond').style.width = Math.round(sh.bond) + '%';
+        document.getElementById('pd-gloss').style.width = Math.round(sh.gloss) + '%';
+      } else {
+        cs.target.set(0, 1.2, -1.5);
+      }
+
+      cs.curTarget.lerp(cs.target, 1 - Math.exp(-5.0 * dt));
+      var cx = cs.curTarget.x + Math.sin(cs.yaw) * Math.cos(cs.pitch) * cs.dist;
+      var cy = cs.curTarget.y + Math.sin(cs.pitch) * cs.dist;
+      var cz = cs.curTarget.z + Math.cos(cs.yaw) * Math.cos(cs.pitch) * cs.dist;
+      ctx.camera.position.set(cx, Math.max(getTerrainY(cx, cz) + 0.8, cy), cz);
+      ctx.camera.lookAt(cs.curTarget);
     },
 
     unmount: function (ctx) {
-      if (ctx.audio && ctx.audio.setCrowdLevel) ctx.audio.setCrowdLevel(0);
+      ctx.kernel.setGlobalNavVisible(true);
       rt = null;
     }
   };
 
   if (global.EquineKernel) {
-    global.EquineKernel.registerPlugin(RacePlugin);
+    global.EquineKernel.registerPlugin(PaddockPlugin);
   }
 })(window);
